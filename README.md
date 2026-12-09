@@ -75,7 +75,7 @@ First-time visitors start with a local default character named **Ooga**. After a
 
 The banner always includes an Ooga button. Its orange underline marks the character you are controlling. Unavailable jetpacks are hidden, and the Ember Den has no weapons or weapon buttons. The location label below the island button fades after three seconds and returns on hover or keyboard focus.
 
-Signed-in players also share the crew: one player's page runs the Oogas for everyone, so each Ooga walks, works and sleeps in the same place on every screen. If that player leaves, another page takes over by itself.
+Signed-in players also share the crew: the island's world runs on the server, so each Ooga walks, works and sleeps in the same place on every screen. Signed-out visitors run the same routine on their own page. One signed-in page, the room's host, still keeps the loose props in step for everyone (and carries the crew for a page opened with `?islandworld=0`). If that player leaves, another page takes over by itself.
 
 Who drives which Ooga:
 
@@ -242,7 +242,7 @@ Start with [CONTRIBUTING.md](CONTRIBUTING.md): what the project is for, what nee
 
 Then read [AGENTS.md](AGENTS.md): the module layout, the engine patterns, how to add things, and the checks every change must pass.
 
-For a new project cave or independently hosted land, use the [connection contract](docs/cave-connections.md) and [submission template](docs/templates/cave-connection.md). The **Caves and lands** directory in ₿IFRÖST (also at `/bifrost`) lists the integrated caves and independent sites. External sites open in the same tab without transferring OBL account, inventory or voice data; browser Back returns to OBL.
+For a new project cave or independently hosted land, use the [connection contract](docs/cave-connections.md) and [submission template](docs/templates/cave-connection.md). Map in ₿IFRÖST (also at `/bifrost`) lists the other lands and the independent sites, and the island's Map links each project cave's repository. External sites open in the same tab without transferring OBL account, inventory or voice data; browser Back returns to OBL.
 
 Open your PR as a **draft** as soon as the work has its first commit, and tell your
 AI assistant to keep it draft while the work is in progress, committing and pushing

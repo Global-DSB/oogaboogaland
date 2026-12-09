@@ -23,7 +23,9 @@ The local poker browser playthrough covers practice hands, the ₿IFRÖST return
 
 ## Exploring Banana Club
 
-Follow the stream of amber blocks past the Bitcoin-orange Charging Bull to the Genesis Vault. To find the Cypherpunk Lounge, walk the marble walkway behind the bar to the gap in its rail and cross the 210 m bridge: on piers over the pool, past the water's far edge where it spills into space, and on over open space to the chapel's floating island. From the casino window, broken flecks of amber light show through rolling mist. Farther along the bridge, the flecks resolve into a ₿. Stars, lanterns and the chapel light reflect in the dark marble between the bridge’s ivory borders. The reflections fade as slow banks of fog cross the path. In the thickest stretch you can see just a few spans ahead. The hooded figure’s eyes cast the same amber light in a slow sweep that continues over the forecourt. Follow it until the fog lifts and reveals the chapel, its parapet and the roots hanging below the island. Zoom is held short on the bridge and the bird's-eye view is refused there, and a player in the chapel is not drawn to one in the hall. The doors slide open onto the finished stained-glass nave. Follow the white marble path through the flowering desert garden to walk all the way around the chapel. Hummingbirds visit the trumpet flowers along the path, and from the parapet you can look down at the roots. Look on the front of the central lectern for the founder’s pass, then take it to the layered ice door to enter Cold Storage. Inside the glacier cave, an ice carving of the ₿IFRÖST core glyph turns above a fractured plinth.
+Follow the stream of amber blocks past the Bitcoin-orange Charging Bull to the Genesis Vault. Walk through the open door and use **Act** at the eight treasury exhibits. The ledger shows your available chips. Cold Storage opens from the far end of the treasury.
+
+To find the Cypherpunk Lounge, go through the open double doors in the casino’s west wall. Walk straight across the terrace and follow the strip of amber code down the middle of the 150 m marble bridge to the chapel island. The lantern walk joins the bridge from the side. Farther along the bridge, flecks of amber light resolve into a ₿. Stars, lanterns and the chapel light reflect in the dark marble between the bridge’s ivory borders. The reflections fade as slow banks of fog cross the path. In the thickest stretch you can see just a few spans ahead. The hooded figure’s eyes cast the same amber light in a slow sweep that continues over the forecourt. Follow it until the fog lifts and reveals the chapel, its parapet and the roots hanging below the island. Zoom is held short on the bridge and the bird's-eye view is refused there, and a player in the chapel is not drawn to one in the hall. The doors slide open onto the finished stained-glass nave. Follow the white marble path through the flowering desert garden to walk all the way around the chapel. Hummingbirds visit the trumpet flowers along the path, and from the parapet you can look down at the roots. Look on the front of the central lectern for the founder’s pass, then return to the treasury to enter Cold Storage. Inside the glacier cave, an ice carving of the ₿IFRÖST core glyph turns above a fractured plinth.
 
 Once Cold Storage is open there is a second way in, from the island. A ring glows under the back of the ₿IFRÖST islet. Fly up into it on the jetpack and your Ooga rises out of an ice tube in Cold Storage, facing the room. While the room is locked, the ring says so once and the Ooga falls on. The founder’s pass, a big win and the twenty-first visit all open it, and the game reads them in one place, `game.coldStorageOpen()`.
 
@@ -35,11 +37,11 @@ Walk through the middle of the even-numbered table wall to reach the marble terr
 
 Use **Act** by a booth cushion or select it to sit facing its circular firepit. Move or use **Act** again to stand.
 
-At either end of the terrace, follow the marble walkway around the casino. The ice arch beside the west bar opens onto this walkway directly opposite the chapel bridge. From the bar windows, look along the bridge for fragments of golden light moving through the fog. The walkway passes behind the bars and Genesis Vault, with views over the whale basin, and returns to the opposite end of the terrace.
+At either corner stair, descend through the dry gallery to the public aquarium lounge. Two poker suites open off each level. Sign in and use **Act** at an available door to start a private session. At the door you can issue a single-use invitation, allow a guest by account or online login, or revoke access. A guest redeems the link at the matching door, walks in, then chooses a chair and buy-in at the table. The lounge and stairs are public.
 
-Fly above the eastern cornice and release Jump over the glass to land. You can walk along the curved roof and take the lit steps into the 21 Club on any visit.
+Fly above the eastern cornice and release Jump over the glass to land on the curved casino roof. For High Rollers, sign in and use **Act** by the staffed lift west of the vault entrance. If the car is upstairs, call it and board when the doors open. Admission requires 100,000 chips. Available chips and your current table stacks count once each. Unsettled bets and pots are excluded. You can stay if you fall below the threshold during the visit.
 
-The glass elevator near the east bar also serves the club. Use **Act** at its panel to ride. The upward ride unlocks on the twenty-first visit or when you win a share of a non-refund pot worth at least 100 play chips. Both also open Cold Storage. Upstairs, there is a fireside bar, a second telescope and a copy of the Wall of Fame. A hooded figure walks the rail at 9:21 p.m. local time. The Gaming Floor control calls the car for the ride down.
+Upstairs are four poker and four blackjack tables, the telescope and two seating areas overlooking the water. Use **Act** near a table to join. Use the lift to ride back down for free. Arriving by jetpack takes the same chip check. Guards chase unauthorized visitors and can send them back through the glass to the main floor.
 
 The vault-side jazz stage counts blocks until the next halving. The river, dome and Whale Watch aquarium also use recent transactions sampled by the existing mempool socket. A passing whale represents a transaction with at least 10 BTC in total outputs, including change. A new high in Kraken’s BTC/USD trading history brings up the hall lights and sounds a short fanfare. The first reading establishes a silent baseline.
 
@@ -703,7 +705,7 @@ leaving the room stops it.
 
 - No-limit Texas Hold'em; blinds 5/10, free starting stack 1,000.
 - Best five of seven cards, including ace-low straights; heads-up blind/action order.
-- Integer chip accounting, side pots, uncalled excess refunds, ties and odd chips
+- Integer chip accounting, side pots, uncalled excess refunds (an all in called by shorter stacks gets its uncalled part back as the betting closes, before the runout), ties and odd chips
   clockwise from the dealer button. Zero rake.
 - The Raise input is the **total contribution for this betting round**, not the
   additional amount. A short raise is allowed only when all in. A short all-in
@@ -845,11 +847,36 @@ unless you are in the hand being played there.
 
 The host also chooses the **Time between hands**: 10, 15 or 20 seconds from a hand's
 end to the next deal. **Deal now** (D) skips the rest of it once the result has been
-shown. With more than one player in the game, at least 51% of them have to press it.
+shown. With more than one player in the game, at least half of them have to press it.
 
 No NPC takes a chair a player has left. The host's count of computer opponents
 (Table rules as the game starts, then − and + in **Options** at any time) holds
 from the next hand: fewer leave, and more sit down only when the host adds them.
+
+A live table someone has opened stays as they made it after its last player gets
+up: its rules, its NPCs and the chips those NPCs hold. The NPCs play on against
+each other on the server, whether anyone watches or not, as long as anyone signed
+in is still in the Ember Den (at any table, blackjack included). The next person to
+sit there hosts it as it stands, with no rules to choose. Once nobody is left in the
+Ember Den, the table goes back to the practice tables' own rules and NPCs.
+
+**Stand up** at a live table offers **Sit out and walk around**: the seat and its
+chips are held for 10 minutes (a hand under way is checked or folded at once) while
+the Ooga walks the Ember Den, blackjack included, however long the page is away from
+the table. **Your seat** at the top right counts the time down, with **Give up seat**
+under it; Return, or Space at the chair, sits back down still sitting out. Stand up
+while already sitting out walks off with the seat held, nothing asked. Ten minutes
+on, the seat is let go and its chips go back to the player's total.
+
+Seated at a live table, a click on another chair (in 2D, or a tap on it in the
+seated 3D view) opens its menu with **Move to this seat**, or **Swap seats with**
+the NPC sitting there, who takes the player's old chair with its own chips. One
+change every 10 minutes; asked during a hand, it is made as the next starts.
+
+An NPC whose chair a player takes gets up with its chips and sits again at the
+next chance: in a free chair nobody has asked for, else in the chair of the NPC
+holding the fewest chips, who leaves (or, holding fewer than every other NPC, it
+leaves itself). A full table so ends one NPC fewer, and the host's count follows.
 
 Players at a table hear spectators standing within 8 m of them, unless **Hear
 spectators nearby** is off in **Options**. Anyone who walks within 8 m of a table's

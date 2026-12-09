@@ -256,7 +256,10 @@ What tends to go wrong, from the Oogas already here:
   grip over the shoulder. A slim build's fist is three quarters the size.
 - **A pet that slides.** Build it as `parts.dog`, standing at `-k.legH`, and list its four
   `legs` (hinged at the hips) and its `tail` on the node, with `packAt` for its jetpack.
-  The crew then walks it, wags it, flies it and lays it down beside the hammock.
+  The crew then walks it, wags it, flies it and lays it down beside the hammock. A pet
+  with four modelled legs and a body at least 0.64 m tall and 0.52 m long at its current
+  scale also runs with a distinct gait when its Ooga sprints or when it falls behind on
+  foot. It goes back to walking once it catches up. No extra character flag is needed.
 - **A face that does not match the body.** A block head carries the renderer's block detail;
   the modelled body is one flat colour.
 - **Random detail that moves other Oogas.** Vary by a fixed hash of the cell, never by
@@ -614,10 +617,10 @@ a change to the character file's own code.
   repository about once a minute while the player is on the island, and on every sign-in.
   An account it found no repository for is looked at again on sign-in or once a day, so a
   new repository shows first when the player signs in (or signs out and in) after pushing it;
-  from then on, every push shows within seconds.
-- Players near them see the new look straight away when it has the same parts as before (new
-  colours, meshes or proportions). A change that adds or removes parts shows from the next
-  place they walk into, and for everyone else from their next visit.
+  later pushes follow the App, webhook or periodic check described above.
+- An accepted update refreshes Oogas already on screen, including a change that adds or
+  removes parts such as a pet. To test it, keep your page and a nearby player's page open.
+  Check that both see the change without reloading or leaving the room.
 - **What the island read.** Signed in, the player can open `/api/characters/repo` on the
   island where they signed in (`https://oogabooga.land/api/characters/repo`, or the same path
   on staging) in their browser: it shows the repository found,

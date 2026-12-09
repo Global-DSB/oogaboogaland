@@ -45,13 +45,19 @@ agent sets one up is section 10 of [make-your-ooga.md](make-your-ooga.md).
     is shown in `error`; a character the manifest stops naming is withdrawn.
   - Storage: the canonical JSON gzipped in D1 by its SHA-256, not R2 (Bitcoin-Bill is 271 KB gzipped, well inside a
     row). Deleting the account deletes the link and everything it published.
-  - Public: `GET /api/characters/published` (the list, at the edge for 30 s) and `/api/characters/published/<digest>`
-    (the file, gzipped and immutable). The room's `charactersPublished` tells every live page of a change.
+  - Public: `GET /api/characters/published` (the list, at the edge for 30 s) and
+    `/api/characters/published/json/<digest>` (the immutable JSON that current clients fetch). The Worker decompresses
+    the gzip stored in D1 and sends plain JSON, leaving transport compression to the edge. The older
+    `/api/characters/published/<digest>` path stays for tabs that were already open. The room's
+    `charactersPublished` tells every live page of a change.
 - `src/js/character-live.js`: a page whose Worker reads repositories reads the list once and the room's notices after,
   fetches a revision it lacks by digest, checks it with the same validator and puts it in the registry. The page's
   built copy carries its digest, so a page built from the published file fetches nothing. The visitor's own Ooga and
   every other player's are rebuilt in place on their next equipment pass when the new build has the same shape (new
-  meshes, colours or proportions); a revision that adds or removes parts shows from the next scene, as do NPC copies.
+  meshes, colours or proportions, including an existing pet's mesh even while it follows its Ooga separately);
+  a revision that adds or removes parts (a hat drawn on, a pet) is built anew where
+  each body stands, the visitor's own Ooga, its NPC copies and other players' copies alike, in the same frame and with
+  a brief sparkle, so everyone sees it without a reload or a change of zone.
 - A baked revision records what it was made from (`made`: the SHA-256 of the cast's code file and the wardrobe it
   wore). Where a page has that same code (`reproducible`), the revision is that code wearing that look, so the wardrobe
   works on it as on any Ooga: a change is built from the code with the new look. A revision made from other code is

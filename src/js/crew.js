@@ -324,6 +324,31 @@
   // Equipment changes are events, not frame work. Keep the pet's loop phase, quaternion and leap state while
   // measuring the newly visible headwear; clones with the same version and size share the bounded cached seat.
   const refreshHatRide = (cave) => { if (cave.pet?.ride) cave.pet.ride.seat = hatSeatOf(cave); };
+  // Use the authored pack anchor or sit on top of the rendered mesh.
+  const fitPetPack = (node, pack) => {
+    const at = node.packAt, size = at ? at.scale : 0.25;
+    let top = 0;
+    if (!at) for (let i = 1; i < node.geometry.verts.length; i += 3) top = Math.max(top, node.geometry.verts[i]);
+    pack.position.y = at ? at.y : top;
+    pack.position.z = at ? at.z : 0;
+    pack.scale.x = pack.scale.y = pack.scale.z = size;
+  };
+  // Only substantial pets with four modelled legs use the ground run; measure the body without its tail or pack.
+  const measurePetRun = (pet) => {
+    const node = pet.node, legs = node.legs;
+    const body = node.geometry && legs?.length === 4 && legs.every((leg) => !!leg.geometry) ? BL.scene.boundsOf(node.geometry) : null;
+    pet.runHeight = body ? body.max[1] - Math.min(0, body.min[1]) : 0;
+    pet.runLength = body ? body.max[2] - body.min[2] : 0;
+  };
+  // A published revision changes the pet's authored fit, not its position, gait or ride state in this scene.
+  const refreshPet = (cave, source) => {
+    const pet = cave.pet, node = pet.node;
+    pet.side = source.position.x;
+    pet.lift = source.position.y;
+    pet.drop = node.legs ? 0.75 * node.legs[0].position.y * node.scale.y : 0;
+    fitPetPack(node, pet.pack);
+    measurePetRun(pet);
+  };
   // A worn wardrobe (character-wardrobe.js) gave this body new geometry: what was measured from the old is measured again.
   const refreshBody = (cave) => {
     if (cave.clubSlingProfile) cave.clubSlingProfile = clubSlingProfile(cave.parts.club.geometry);
@@ -410,18 +435,22 @@
     // and drifting with it as it falls; or, with `petRidesHat` in the owner's look, up onto the hat (`rideHat`). Out of
     // reach (`PET_SNAP`, a door, a relocation) it turns up at its spot. Hidden with its Ooga. Allocates nothing.
     const PET_SNAP = 7, PET_STEP = 0.45, PET_HEIGHT = 0.5, PET_ARRIVE = 0.15;
+    const RUN = { height: 0.64, length: 0.52, walk: 8.2, sprint: 14.4, start: 2.6, stop: 1.0, settle: 0.5,
+      blocked: 0.85, beyond: 3, walkStride: 4.6, stride: 2.8, bob: 0.095 };
+    const resetPetRun = (pet) => {
+      pet.running = pet.ownerRunning = false;
+      pet.ownerPace = pet.runMix = pet.runDelay = 0;
+      pet.previousGap = Infinity;
+    };
     const attachPet = (cave) => {
       const node = cave.parts.dog, p = node.position;
       removeChild(cave.root, node);
       addChild(root, node);
       node.visible = false;
       // The pack sits on top of the pet, or where the pet's file puts it (`packAt`: its height, how far along, its size).
-      const at = node.packAt, size = at ? at.scale : 0.25;
-      const pack = createNode({ geometry: BL.hubModels.jetpack(), rotation: { x: Math.PI / 2, y: 0, z: 0 }, scale: { x: size, y: size, z: size }, visible: false });
+      const pack = createNode({ geometry: BL.hubModels.jetpack(), rotation: { x: Math.PI / 2, y: 0, z: 0 }, visible: false });
       const flame = createNode({ geometry: BL.hubModels.jetFlame(), visible: false });
-      let top = 0;
-      for (let i = 1; i < node.geometry.verts.length; i += 3) top = Math.max(top, node.geometry.verts[i]);
-      pack.position.y = at ? at.y : top; pack.position.z = at ? at.z : 0; addChild(pack, flame); addChild(node, pack);
+      fitPetPack(node, pack); addChild(pack, flame); addChild(node, pack);
       // Its spot: `back` behind its Ooga, as DSB's adopted dogs keep (`COMPANION_FOLLOW`), and `side` to its own side.
       const pet = cave.pet = { node, pack, flame, side: p.x, back: COMPANION_FOLLOW.back, lift: p.y, x: 0, y: 0, z: 0, feet: 0, heading: 0, step: 0, wag: 0, puff: 0,
         speed: 0, phase: 0, mode: 0, fall: 0, stuck: 0, warm: false, ride: cave.traits.petRidesHat ? hatRide(cave) : null,
@@ -435,6 +464,8 @@
         // A hold on another floor than its Ooga's names that floor's height too (`y`, as the EntropyLab clean room's
         // viewing deck does for a pet whose Ooga is down on the lab floor): it then turns up only at that spot.
         hold: null, held: null };
+      measurePetRun(pet);
+      resetPetRun(pet);
       pet.floorAt = (x, z, y) => groundAt(x, z, y, y, cave);
       pet.clear = (ax, az, bx, bz, y) => (ctx.flyable || walkable)(ax, az, bx, bz, y, PET_HEIGHT, cave);
     };
@@ -470,7 +501,8 @@
         ride.sx = p.x; ride.sy = p.y; ride.sz = p.z; ride.t = 0; ride.vy = HAT_RIDE.hopUp; ride.free = !!off;
         ride.ex = off ? off.x : side > 0 ? tx : side < 0 ? mx : p.x; ride.ez = off ? off.z : side > 0 ? tz : side < 0 ? mz : p.z;
         node.quaternion = null; node.cameraHidden = false;
-        node.rotation.x = node.rotation.z = 0; node.rotation.y = Math.atan2(ride.ex - p.x, ride.ez - p.z);
+        node.rotation.x = cave.template.parts.dog.rotation.x; node.rotation.z = 0;
+        node.rotation.y = Math.atan2(ride.ex - p.x, ride.ez - p.z);
         pet.mode = 5; ride.kind = 0;
       } else if (kind && (pet.mode !== 3 && pet.mode !== 4 || kind !== ride.kind)) {
         ride.sx = p.x; ride.sy = p.y; ride.sz = p.z;
@@ -513,6 +545,7 @@
       node.visible = r.visible;
       if (!r.visible) {
         pet.warm = false; pet.mode = 0; pet.pack.visible = pet.flame.visible = false;
+        resetPetRun(pet);
         if (pet.ride) { pet.ride.kind = 0; node.quaternion = null; node.cameraHidden = false; }
         return;
       }
@@ -535,11 +568,12 @@
       const airborne = equipped && feet > ownerFloor + (powered ? 0.02 : 1.2);
       // A pet riding the hat never wears its own little jetpack.
       pet.pack.visible = equipped && !pet.ride;
-      if (pet.ride) { if (rideHat(cave, dt, equipped, tx, tz, resting)) return; }
+      if (pet.ride) { if (rideHat(cave, dt, equipped, tx, tz, resting)) { resetPetRun(pet); return; } }
       else if (airborne && (powered || cave.hopV >= -0.05)) pet.mode = 1;
       else if (pet.mode === 1) { pet.mode = 2; pet.fall = Math.min(0, cave.hopV); }
       if (pet.mode && !(dt > 0)) return;
       if (pet.mode && dt > 0) {
+        resetPetRun(pet);
         pet.down = 0;
         if (!pet.warm) {
           if (!pet.clear(r.position.x, r.position.z, tx, tz, feet + 0.4)) { node.visible = false; return; }
@@ -587,14 +621,32 @@
       }
       pet.flame.visible = false;
       const dx = tx - pet.x, dz = tz - pet.z, d = Math.hypot(dx, dz);
-      let moving = false;
+      let moving = false, distance = 0, snap = d > PET_SNAP, along = 0;
+      const large = pet.runHeight * node.scale.y >= RUN.height && pet.runLength * node.scale.z >= RUN.length;
+      const canRun = large && !hold && !resting && !seat && !beside && !airborne;
+      const reset = !pet.warm || relocated || rehold;
       pet.lag = 0;
-      if (!pet.warm || d > PET_SNAP || relocated || rehold) {
+      if (canRun && !reset && dt > 0) {
+        // Measure what this rig actually did, so remote interpolated bodies do not need the driver's key state.
+        const walk = BL.pilot.WALK.speed;
+        pet.ownerPace += (Math.min(walk * 2, Math.hypot(mx, mz) / dt) - pet.ownerPace) * Math.min(1, dt * 9);
+        pet.ownerRunning = pet.ownerPace > walk * (pet.ownerRunning ? 1.045 : 1.12);
+        pet.running = pet.ownerRunning || d > (pet.running ? RUN.stop : RUN.start);
+        along = d > 0.12 ? Math.max(0, (mx * dx + mz * dz) / (d * dt)) : 0;
+        // A real relocation is still immediate. A normal follow gap gets a chance while the pet is closing it.
+        pet.runDelay = d > PET_SNAP && d >= pet.previousGap - 0.01 ? pet.runDelay + dt : 0;
+        pet.previousGap = d;
+        snap = d > PET_SNAP + RUN.beyond || (d > PET_SNAP && pet.runDelay > RUN.settle);
+      } else if (!canRun || reset) resetPetRun(pet);
+      else snap = d > PET_SNAP + RUN.beyond;
+      if (reset || snap) {
+        resetPetRun(pet);
         if (!placePet(cave, tx, tz, level, face, spots)) { node.visible = false; return; }
         pet.speed = pet.stuck = 0;
       } else if (dt > 0) {
         // Easing into a speed that falls as it nears its spot, and turning toward it as it goes.
-        const want = d < 0.12 ? 0 : Math.min(F.run, (d - 0.08) * F.ease);
+        const cap = canRun ? (pet.running ? RUN.sprint : RUN.walk) : F.run;
+        const want = d < 0.12 ? 0 : Math.min(cap, along + (d - 0.08) * F.ease);
         pet.speed += (want - pet.speed) * Math.min(1, dt * F.accel);
         if (d > 0.12) pet.heading += wrapAngle(Math.atan2(dx, dz) - pet.heading) * Math.min(1, dt * F.turn);
         if (pet.speed > 0.01) {
@@ -603,12 +655,17 @@
           if (Number.isFinite(floor) && Math.abs(floor - pet.feet) <= PET_STEP
             && walkable(pet.x, pet.z, nx, nz, pet.feet, PET_HEIGHT, cave)
             && walkable(nx, nz, nx, nz, floor, PET_HEIGHT, cave)) {
-            pet.x = nx; pet.z = nz; pet.step += step * (node.legs ? QUAD_GAIT.stride : 9); moving = true;
+            pet.x = nx; pet.z = nz; distance = step; moving = true;
             pet.feet = floor; pet.stuck = 0;
           } else {
-            // Stopped by a wall a while with its Ooga well away, it turns up beside it.
+            // A running companion gets longer to recover before using the checked placement by its owner.
             pet.speed = 0;
-            if ((pet.stuck += dt) > F.stuck && Math.hypot(r.position.x - pet.x, r.position.z - pet.z) > F.behind && placePet(cave, tx, tz, level, face, spots)) pet.stuck = 0;
+            if ((pet.stuck += dt) > (canRun ? RUN.blocked : F.stuck)
+              && Math.hypot(r.position.x - pet.x, r.position.z - pet.z) > F.behind
+              && placePet(cave, tx, tz, level, face, spots)) {
+              pet.stuck = 0;
+              resetPetRun(pet);
+            }
           }
         }
         // At its spot and still, it turns the way its Ooga faces (or the way a held spot says).
@@ -619,6 +676,11 @@
       if (pet.wait > 0.6 && placePet(cave, tx, tz, level, face, spots)) pet.wait = 0;
       node.position.x = pet.x; node.position.z = pet.z;
       node.rotation.y = pet.heading;
+      if (dt > 0) {
+        const mix = canRun && pet.running ? clamp(distance / (dt * 4), 0, 1) : 0;
+        pet.runMix += (mix - pet.runMix) * Math.min(1, dt * 9);
+        pet.step += distance * (large ? lerp(RUN.walkStride, RUN.stride, pet.runMix) : node.legs ? QUAD_GAIT.stride : 9);
+      }
       if (node.legs) {
         // On its four legs it walks as DSB's dogs do, rather than the legless pet's bob and roll. A frame with no time
         // in it (a pause) holds the last pose rather than reading the pet as standing.
@@ -628,9 +690,19 @@
         // Beside its Ooga at rest in the hammock it lies down, its tail still wagging a little.
         pet.down += ((resting && !moving ? 1 : 0) - pet.down) * Math.min(1, dt * QUAD_GAIT.settle);
         const down = pet.down;
-        node.position.y = cave.baseY + pet.feet + pet.lift + Math.abs(Math.cos(pet.step)) * QUAD_GAIT.bob * walk - down * pet.drop;
+        const run = pet.runMix * (1 - down), phase = pet.step;
+        const bound = (0.5 + 0.5 * Math.cos(phase)) * RUN.bob;
+        node.position.y = cave.baseY + pet.feet + pet.lift
+          + lerp(Math.abs(Math.cos(phase)) * QUAD_GAIT.bob * walk, bound, run) - down * pet.drop;
         node.rotation.z = 0;
-        poseQuadruped(node, QUAD_GAIT.lieFront * down, QUAD_GAIT.lieHind * down, Math.sin(pet.step) * QUAD_GAIT.swing * walk * (1 - down), Math.sin(pet.wag * 7) * 0.25 * (1 - 0.6 * down), 0);
+        poseQuadruped(node, QUAD_GAIT.lieFront * down, QUAD_GAIT.lieHind * down, Math.sin(phase) * QUAD_GAIT.swing * walk * (1 - down), Math.sin(pet.wag * 7) * 0.25 * (1 - 0.6 * down), 0);
+        if (run > 0.001) {
+          // Gather the front pair, then the rear pair, with a slight lead step rather than the walk's diagonal swing.
+          for (let i = 0; i < 4; i++) {
+            const leg = node.legs[i], front = i < 2;
+            leg.rotation.x = lerp(leg.rotation.x, (front ? -0.12 : 0.18) + 1.02 * Math.sin(phase + (front ? 0 : 2.65) + (i & 1) * 0.48), run);
+          }
+        }
         return;
       }
       node.position.y = cave.baseY + pet.feet + pet.lift + (moving ? Math.abs(Math.sin(pet.step)) * 0.08 : 0);
@@ -2642,6 +2714,8 @@
       const maps = body ? world : npcWorld;
       const cave = !body && ctx.characterModel ? ctx.characterModel(contributor.name) : models.caveman(contributors.traitsFor(contributor.name));
       const h = cave.traits.height;
+      // The model's own nodes, which a renewed build swaps (`renewBody`), apart from what the crew hangs on the root.
+      cave.modelNodes = cave.root.children.slice();
       let health = maps.health.get(contributor.name);
       if (!health) { health = { value: HEALTH_MAX, delay: 0, stunned: false, recovering: false }; maps.health.set(contributor.name, health); }
       health.max = HEALTH_MAX;
@@ -2838,7 +2912,13 @@
       addChild(root, cave.sleepWeapons);
       // A pet a character builds (`parts.dog`) walks at its heel rather than riding on the body.
       if (cave.parts.dog) attachPet(cave);
-      if (cave.traits.gasMask) {
+      breatheFor(cave);
+      registerHits(cave);
+      return cave;
+    };
+    // The mask's breath for a character that wears one (`gasMask`), once a body.
+    const breatheFor = (cave) => {
+      if (cave.traits.gasMask && !cave.breathBatch) {
         // Fixed-capacity reusable puffs keep normal and huge exhales from growing the FX pool; geometry stays resident.
         cave.breathBatch = createNode({ geometry: MASK_SMOKE, sightHidden: true, instanceData: new Float32Array(MASK_SMOKE_CAP * 20), instanceCount: 0, instanceVersion: 0, fixedInstanceCapacity: true });
         cave.breathClusters = new Uint16Array(MASK_SMOKE_CAP);
@@ -2851,6 +2931,9 @@
           });
         }
       }
+    };
+    // Its body's parts as pick and hit targets.
+    const registerHits = (cave) => {
       cave.hitNodes = [];
       const registerHead = (node, owner) => {
         if (node.geometry) { cave.hitNodes.push(node); input.add(node, owner); }
@@ -2867,7 +2950,59 @@
         const owner = { kind: "caveman", cave, priority: 1, hitRegion: "body" };
         for (const key of MODELLED_ARMS) { cave.hitNodes.push(cave.parts[key]); input.add(cave.parts[key], owner); }
       }
-      return cave;
+    };
+    // A body whose character was published anew with parts the old build lacks (character-live.js `outdated`): the
+    // model's own nodes swapped for a fresh build's under the same root, in the same frame, and everything the crew
+    // measured or hung on them taken over, so the Ooga goes on with its routine, its seat, its weapon and its pet where
+    // it was. What it wore comes off first and goes back on at its next equipment pass (equipment.js `clear`).
+    const renewBody = (cave) => {
+      BL.equipment?.clear(cave);
+      // A body asleep in a bed has its club and gun standing at the bed (`putBedWeapons`): they come back to it for the
+      // swap, and the fresh build's go down there again after it.
+      const atBed = cave.parts.gun.parent === cave.sleepWeapons;
+      if (atBed) takeBedWeapons(cave);
+      const fresh = !cave.npc && ctx.characterModel ? ctx.characterModel(cave.contributor.name) : models.caveman(contributors.traitsFor(cave.contributor.name));
+      const old = cave.parts, root = cave.root, flash = old.gunFlash, lift = fresh.root.position.y - cave.template.root.position.y;
+      for (const node of cave.hitNodes) input.remove(node);
+      if (cave.pet) { removeChild(cave.pet.node.parent, cave.pet.node); cave.pet = null; }
+      if (cave.jet && cave.jet.node === old.jetpack) cave.jet = null;
+      removeChild(flash.parent, flash);
+      for (const node of cave.modelNodes) removeChild(root, node);
+      cave.modelNodes = fresh.root.children.slice();
+      for (const node of cave.modelNodes) { removeChild(fresh.root, node); addChild(root, node); }
+      for (const key of Object.keys(fresh)) if (key !== "root") Object.defineProperty(cave, key, Object.getOwnPropertyDescriptor(fresh, key));
+      BL.characterWardrobe?.forget(cave); BL.characterLive?.forget(cave);
+      const parts = cave.parts, h = cave.traits.height;
+      parts.gunFlash = flash;
+      addChild(parts.gun, flash);
+      cave.gunViewNodes = [parts.armR, parts.fingersR, parts.gunBody, flash, ...parts.gunBananas];
+      cave.baseY += lift; root.position.y += lift;
+      cave.armRZ = parts.armR.rotation.z; cave.armLZ = parts.armL.rotation.z;
+      const stunBirds = cave.stunBirds;
+      cave.sleepParts = { armRX: parts.armR.position.x, armLX: parts.armL.position.x, headX: parts.head.position.x, headY: parts.head.position.y, headZ: parts.head.position.z, equipment: root.children.filter((node) => node !== stunBirds && !BODY_PARTS.some((key) => parts[key] === node)) };
+      cave.weapon.axeIdle = cave.traits.stoneAxe ? AXE_STICK_DELAY + AXE_STICK_BLEND : 0;
+      cave.weapon.stick = cave.traits.stoneAxe ? 1 : 0;
+      cave.slingRoll = undefined;
+      if (parts.jetpack && !cave.traits.footRockets && !cave.jet) cave.jet = { node: parts.jetpack, flame: parts.jetFlame, thrust: false, spending: false, power: 0, puff: 0 };
+      if (parts.dog) { attachPet(cave); cave.pet.node.visible = root.visible; }
+      breatheFor(cave);
+      refreshBody(cave);
+      registerHits(cave);
+      if (atBed && cave.bedroll) putBedWeapons(cave);
+    };
+    // Characters the page shows anew while the crew runs (character-live.js `subscribe`), whose bodies are renewed at
+    // the top of the next update: the roster's and any separate body of the same character.
+    const renewed = new Set();
+    const stopRenewing = BL.characterLive ? BL.characterLive.subscribe((handle) => renewed.add(handle.toLowerCase())) : null;
+    const renewNamed = () => {
+      for (const name of renewed) for (const cave of members) {
+        if (cave.traits.name.toLowerCase() !== name) continue;
+        BL.equipment?.clear(cave);
+        BL.characterLive.refresh(cave);
+        if (BL.characterLive.outdated(cave)) renewBody(cave);
+        if (ctx.fx) BL.characterLive.sparkle(ctx.fx, cave);
+      }
+      renewed.clear();
     };
     contributors.roster.forEach((contributor, i) => {
       if (ctx.playerName ? contributor.name !== ctx.playerName : !contributors.activeRoster.includes(contributor)) return;
@@ -4299,6 +4434,9 @@
       math.quat.rotateVec(MUZZLE, gun.quaternion, 0, -0.14 * h, -0.184 * h);
       setVec(gun.position, px - MUZZLE[0], py - MUZZLE[1], pz - MUZZLE[2]);
       cave.weapon.aimPitch = pitch;
+      // That places the rifle for a one-piece arm; a modelled body (every Ooga's) then reaches its own arm, elbow and
+      // hand straight out to the grip, as its aim does anywhere else, keeping the rifle's line on the target.
+      if (cave.modelled) gripRifle(cave, false, true);
     };
     const weaponPoseHooks = { syncMagazine: (cave) => syncMagazine(cave), posePeek: (cave, dt) => posePeek(cave, dt),
       aimPeek: (cave) => aimPeek(cave), poseWorkAim: (cave) => poseWorkAim(cave), workBodyTarget };
@@ -8666,6 +8804,7 @@
     };
     const update = (dt, now) => {
       elapsed = now;
+      if (renewed.size) renewNamed();
       // Solo island games retain their roster, but only the driven Ooga advances.
       const npcPaused = !!(ctx.npcPaused && ctx.npcPaused());
       if (!npcPaused) {
@@ -8770,6 +8909,7 @@
     };
     const dispose = () => {
       pause();
+      if (stopRenewing) stopRenewing();
       sleepTracing = false; sleepHistory.length = 0;
       planQueue.length = 0;
       player = null;
@@ -8831,5 +8971,5 @@
       }
     };
   };
-  BL.crew = { strikeOf, create, createPets, rideBoard, hatRide, refreshHatRide, refreshBody, poseHatRide, poseStomachRide, HAT_RIDE, createMagazineModel, poseMagazine, visualState, VISUAL_SIZE, VISUAL_BODY, GAIT, poseGait, poseCloseWalk, poseGroundSit, seatJetpack, jetSparks, preparePresentation, poseEquipment, poseReload, reachArm, strikeTime, bodyHeightOf, bodyRadiusOf, jetpackNode, jetFlags, weaponFlags, flyCompanion, COMPANION_FLIGHT, COMPANION_FOLLOW, QUAD_GAIT, poseQuadruped, LAND_DUST, JET_SPARKS, EAT_RATE, AMMO_MAX, AMMO_PER_BANANA, RELOAD_PERIOD, BURST_ROUNDS, CHUK_FOLD, layHangers, swingHangers, BURST_STEP, MELEE_CHARGE_DELAY, HEALTH_MAX, HEALTH_REGEN_DELAY, HEALTH_REGEN_RATE, JUMP_SPEED, JET_ACCEL, JET_SPEED, JET_RISE, JET_PUFF, JET_FUEL_SECONDS, JET_MOVE_SECONDS, JET_REFILL_SECONDS, JET_LAUNCH_FUEL };
+  BL.crew = { strikeOf, create, createPets, rideBoard, hatRide, refreshHatRide, refreshBody, refreshPet, poseHatRide, poseStomachRide, HAT_RIDE, createMagazineModel, poseMagazine, visualState, VISUAL_SIZE, VISUAL_BODY, GAIT, poseGait, poseCloseWalk, poseGroundSit, seatJetpack, jetSparks, preparePresentation, poseEquipment, poseReload, reachArm, strikeTime, bodyHeightOf, bodyRadiusOf, jetpackNode, jetFlags, weaponFlags, flyCompanion, COMPANION_FLIGHT, COMPANION_FOLLOW, QUAD_GAIT, poseQuadruped, LAND_DUST, JET_SPARKS, EAT_RATE, AMMO_MAX, AMMO_PER_BANANA, RELOAD_PERIOD, BURST_ROUNDS, CHUK_FOLD, layHangers, swingHangers, BURST_STEP, MELEE_CHARGE_DELAY, HEALTH_MAX, HEALTH_REGEN_DELAY, HEALTH_REGEN_RATE, JUMP_SPEED, JET_ACCEL, JET_SPEED, JET_RISE, JET_PUFF, JET_FUEL_SECONDS, JET_MOVE_SECONDS, JET_REFILL_SECONDS, JET_LAUNCH_FUEL };
 })();

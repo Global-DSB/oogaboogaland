@@ -31,7 +31,8 @@ all CI; it keeps unfinished submissions out of character intake and review.
 PR creation, new commits, reopening and ready-for-review events trigger trusted
 code from `rock`. Draft PRs wait. A read-only push signal covers repository branch
 commits without a PR; fork commits become visible through PRs. Periodic sweeps
-recover dropped events and inspect open PRs and standalone branch heads. Standalone
+recover dropped events and inspect open PRs and standalone branch heads (not `pr-assets/`
+branches, which only hold a PR description's pictures). Standalone
 submissions require a verified signature with the same linked GitHub author and
 committer. A PR's authenticated author is its ownership authority; an arbitrary
 commit name or email is insufficient.
@@ -110,17 +111,18 @@ Contributors are asked to finish their changes locally and send one version
   keeps the list. A submission from another PR carrying
   one of them, from any head, such as an open mixed PR swept again or pushed for
   its other work, fails **Character intake** instead of putting it back.
-- **A day to settle.** **Character bundle safety** on the manual bundle stays pending,
-  saying when it settles, until every entry has gone `SETTLE_HOURS` (24) without a
-  new version, and then still needs the exact-head approval. Approving early is
-  allowed; the merge waits for both. Sweeps flip the status once it settles.
-  Entries queued before these rules have no `queuedAt` and count as settled.
+- **A day to settle.** Until every entry on the manual bundle has gone
+  `SETTLE_HOURS` (24) without a new version, **Character bundle safety** stays
+  pending saying when it settles, so nobody is asked to review a character still
+  being changed; after that it asks for the exact-head approval. The approval is
+  the review and never waits on the settle: a maintainer who approves the exact head
+  early passes the status at once and can merge. Entries queued before these rules
+  have no `queuedAt` and count as settled.
 
 Both numbers are `DAILY_VERSIONS` and `SETTLE_HOURS` in
 `scripts/character-bundles.mjs`. The settle covers the whole bundle, so one
-author changing their character daily delays the others' review too. A maintainer
-can then land that character on its own through an override PR, whose merge takes
-its entry out of the bundle.
+author changing their character daily delays the others' review request too; a
+maintainer can approve and merge the bundle whenever they have read it.
 
 An operator with Maintain/Admin permission can submit a cosmetic GitHub-name
 update independently of pending custom characters. Every revision must change

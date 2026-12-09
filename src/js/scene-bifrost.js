@@ -81,7 +81,7 @@
   // Tooltip and tap words; a window's tooltip is its world's name and the first.
   const TIPS = {
     core: ["₿IFRÖST · the mechanism", "The heart of ₿IFRÖST. It turns for now; one day it may do more."],
-    exit: ["The way out", "Back to the island."],
+    exit: ["The way out · walk through", "Walk an Ooga back out through the field to return to the island."],
     travel: ["walk through to travel", "Walk an Ooga through the field to go there."],
     mirror: ["Linked mirror · walk through", "Walk through the glass to come out of the next mirror in the chamber."]
   };
@@ -162,7 +162,7 @@
   let pictureEpoch = 0, pictureJob = 0, pictureIdle = false, pictureLoading = false, pictureIndex = 0;
   // DSB Land's geography (about 350 ms whole) is built for its picture in small slices during play, not in one task.
   const PLAY_SLICE_MS = 8;
-  let preparedDsb = null, pictureAbort = null, pictureShot = null, directory = null;
+  let preparedDsb = null, pictureAbort = null, pictureShot = null, travelTo = null;
   const NO_ACTORS = [];
   // The chamber's sound (bifrost-audio.js) and what it follows, written in place each frame: the charge, the world it
   // answers, that window's side of the view and how far the view looks up.
@@ -715,7 +715,8 @@
       onTap: (hit) => {
         if (!hit) return;
         const o = hit.owner;
-        if (o.kind === "exit") return leaveChamber();
+        // A doorway is walked through, never clicked through: a tap on the way out only says so.
+        if (o.kind === "exit") return hud.toast(TIPS.exit[1]);
         if (o.kind === "window") {
           const w = o.window;
           if (PRESETS[w.row.id]) pilot.goPreset(w.row.id);
@@ -740,8 +741,7 @@
     };
     hud.onPreset(presetView);
     hud.onAction((action, value) => {
-      if (action === "cave-directory" && !leaving) directory.open();
-      else if (action === "leave") leaveChamber();
+      if (action === "leave") leaveChamber();
       else if (action === "bifrost-mute") hud.toast(audio.setMuted(!audio.muted) ? "Sound off" : "Sound on");
       else if (action === "reset-view") pilot.resetCamera();
       else if (action === "mode-preset") return presetView(value);
@@ -814,17 +814,14 @@
     }) : null;
     lightUp(scene);
     leaving = false;
-    directory = BL.caveDirectory.create({
-      button: document.getElementById("cave-directory-button"),
-      hold: on => { pilot.controls.reset(); pilot.setMenuOpen(on, false); },
-      travel: (id, place) => {
-        if (leaving) return false;
-        world.pilot = pilot.player ? pilot.player.traits.name : null;
-        leaving = go(id, place);
-        if (leaving) audio.cue("leave");
-        return leaving;
-      }
-    });
+    // Map's lands (`navigationLands`) go straight to a world, as walking through its window does in the end.
+    travelTo = (id) => {
+      if (leaving) return false;
+      world.pilot = pilot.player ? pilot.player.traits.name : null;
+      leaving = go(id, null);
+      if (leaving) audio.cue("leave");
+      return leaving;
+    };
 
     bifrostScene.root = root;
     bifrostScene.camera = camera;
@@ -1158,7 +1155,7 @@
 
   const leave = () => {
     gateWalk?.reset(); gateWalk = null;
-    directory.dispose(); directory = null;
+    travelTo = null;
     stopPictures();
     // Left by Back or Forward rather than by a way out of its own, the chamber hands the Ooga on, so the next scene
     // plays the same one; the way out to the island and a window have handed theirs over already.
@@ -1229,5 +1226,22 @@
   BL.scenes = BL.scenes || {};
   bifrostScene.controlsHelp = touch => { const help = pilot.controlsHelp(touch); help.title = "₿IFRÖST · " + help.title; return help; };
   bifrostScene.controlsHelpHold = on => { pilot.controls.reset(); pilot.setMenuOpen(on, false); };
+  // Map's list here goes on past the chamber's views to the lands beyond it: each world with a window, travelled to at
+  // once, and the independent sites of the reviewed registry (cave-directory.js, docs/cave-connections.md), each a
+  // same-tab link that carries nothing of OBL with it, and its source repository.
+  const SITE_NOTE = "Opens in this tab; Back returns here. Your OBL identity, inventory and voice stay here, and the site receives normal browser request metadata.";
+  bifrostScene.navigationLands = () => {
+    const worlds = [], sites = [];
+    for (const w of BL.bifrostModels.WINDOWS) if (w.kind === "travel" && BL.scenes[w.scene]) {
+      worlds.push({ id: `world-${w.id}`, label: w.name, kind: "Through its window", about: `Travel straight to ${w.name}, as through its window in this chamber.`, travel: () => !!travelTo && travelTo(w.scene) });
+    }
+    for (const row of BL.caveDirectory.registry.entries) {
+      const host = new URL(row.url).hostname, open = row.status === "open";
+      sites.push({ id: row.id, label: row.name, kind: open ? `${host} ↗` : row.status === "retired" ? "Retired" : "Unavailable",
+        about: [row.description, open ? SITE_NOTE : row.status === "retired" ? "Retired." : "Unavailable right now."].join(" "),
+        href: open ? row.url : "", repo: row.repository });
+    }
+    return [{ title: "Other lands", entries: worlds }, { title: "Independent sites", entries: sites }].filter((group) => group.entries.length);
+  };
   BL.scenes.bifrost = bifrostScene;
 })();
