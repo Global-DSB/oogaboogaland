@@ -19994,6 +19994,10 @@ const oogaChatAppChecks = async () => {
       await b.evaluate(menuRow("feed"));
       await b.sleep(600);
     };
+    const paymentNotice = (b) => b.evaluate(`(() => {
+      const dialog = document.querySelector("dialog.donation-popup[open]");
+      return { demo: dialog.dataset.demo, help: dialog.querySelector(".help").textContent };
+    })()`);
     // What the fixture's demo counted (ooga-chat-fixtures.js `demo`): its tips, its leaders and the newest tip with what it carried.
     const bananas = (b) => b.evaluate(`(() => { const d = BL.oogaChatFixtures.demo.demo(), top = d.recentDonations[0];
       return { donations: String(d.donations), leaders: d.donors.map((x) => "@" + x.handle).join(" "), top: top ? (top.handle || "") + " " + (top.message || "") : "" }; })()`);
@@ -20003,7 +20007,7 @@ const oogaChatAppChecks = async () => {
     try {
       const before = await bananas(b);
       await openFeed(b);
-      const opened = await stage(b);
+      const opened = await stage(b), notice = await paymentNotice(b);
       const refused = await press(b, "6", "8", "Enter");
       await press(b, "Backspace");
       const taken = await press(b, "9", "Enter");
@@ -20035,10 +20039,11 @@ const oogaChatAppChecks = async () => {
       await press(b, "Enter");
       await b.sleep(300);
       const big = await bananas(b);
-      feed = { before: before.donations, opened, refused, taken, details, named, invoice, paid, back, small: small.donations, leader: /@sample-tester/.test(small.leaders),
+      feed = { before: before.donations, ...notice, opened, refused, taken, details, named, invoice, paid, back, small: small.donations, leader: /@sample-tester/.test(small.leaders),
         quiet, kept, after: big.donations, said: big.top };
     } finally { b.close(); }
-    const walked = feed.before === "4" && feed.opened === "amount" && feed.refused === "amount" && feed.taken === "quote" && feed.details === "details"
+    const walked = feed.demo === "true" && /demo/i.test(feed.help) && /no bitcoin will be sent/i.test(feed.help)
+      && feed.before === "4" && feed.opened === "amount" && feed.refused === "amount" && feed.taken === "quote" && feed.details === "details"
       && feed.named === "donation-handle" && feed.invoice === "invoice" && feed.paid === "paid" && feed.back.closed && feed.back.focus === "feed";
     const counted = feed.small === "5" && feed.leader && /sample-tester/.test(feed.quiet) && !/Ooga from the check/.test(feed.quiet)
       && feed.kept === "sample-tester" && feed.after === "6" && /sample-tester/.test(feed.said) && /Ooga from the check/.test(feed.said);
@@ -20077,7 +20082,7 @@ const oogaChatAppChecks = async () => {
       const before = await bananas(b), tries = {}, posts = {};
       relayed.length = 0;
       await openFeed(b);
-      const help = await b.evaluate("document.querySelector('dialog.donation-popup .help').textContent");
+      const notice = await paymentNotice(b);
       for (const mode of ["down", "closed", "invoice"]) {
         relay = mode;
         const from = relayed.length;
@@ -20092,13 +20097,14 @@ const oogaChatAppChecks = async () => {
       tries.held = await stage(b);
       for (let i = 0; i < 4 && await b.evaluate("!!document.querySelector('dialog.donation-popup[open]')"); i++) await press(b, "Escape");
       const back = await b.evaluate(backOnMenu);
-      real = { tries, posts, help, back, stages: [...new Set(await b.evaluate("__stages"))], relayed: relayed.slice(), before: before.donations,
+      real = { tries, posts, ...notice, back, stages: [...new Set(await b.evaluate("__stages"))], relayed: relayed.slice(), before: before.donations,
         after: (await bananas(b)).donations, real: await b.evaluate("BL.donations.real"), simulate: await b.evaluate("BL.donations.config.simulate") };
     } finally { b.close(); }
     // Each try asks the API (Chrome may itself retry a dropped call), and nothing but invoices and the socket is called.
     const asked = Object.values(real.posts).length === 3 && Object.values(real.posts).every((n) => n >= 1)
       && real.relayed.every((r) => r === "POST /donations/invoice" || r.startsWith("GET /donations/socket"));
-    const honestReal = real.real && real.simulate === false && !/simulation/i.test(real.help) && real.tries.down === "problem" && real.tries.closed === "problem"
+    const honestReal = real.real && real.simulate === false && real.demo === "false" && /^Pay with Lightning or on-chain/.test(real.help)
+      && !/simulation|demo|no bitcoin/i.test(real.help) && real.tries.down === "problem" && real.tries.closed === "problem"
       && real.tries.invoice === "quote" && real.tries.shown === "invoice" && real.tries.held === "invoice" && !real.stages.some((s) => s === "waiting" || s === "paid")
       && real.before === real.after && real.back.closed && real.back.focus === "feed" && asked;
     const noFallback = !unserved.feed && !unserved.popup && !unserved.real && unserved.simulate === false;
@@ -23728,6 +23734,8 @@ const BANANA_LISTS = `(() => {
   const out = { visible: BL.sheet.visible(panel), donors: __ooga.game.state.donors.length, rows: rows.length,
     names: rows.map(n => n.querySelector(".banana-donor").textContent).sort().join() === __ooga.game.state.donors.map(d => d.handle ? "@" + d.handle : "Anonymous").sort().join(),
     ordered: amounts.every((a, i) => !i || a <= amounts[i - 1]), latest: latest.length, retained: __ooga.game.state.recentDonations.length,
+    donorNote: !!document.getElementById("banana-empty").getClientRects().length,
+    recentNote: !!section.querySelector(".banana-empty").getClientRects().length,
     window: leaders.clientHeight, fifth, sixth, recentWindow: recent.clientHeight, scrolls: leaders.scrollHeight > leaders.clientHeight && recent.scrollHeight > recent.clientHeight,
     fills: note.getBoundingClientRect().top - sectionBottom <= 1 && sectionBottom - recent.getBoundingClientRect().bottom <= 1,
     feedFirst: footed(), lastDonor: rows.length ? reach(leaders, rows) : false, lastTip: latest.length ? reach(recent, latest) : false,
@@ -23741,9 +23749,10 @@ const BANANA_LISTS = `(() => {
 // Five donor rows fill the donors' window exactly and the latest tips' window is never shorter, taking the slab's spare
 // room; both scroll to their last entry, every donor is listed in rank order, and the slab scrolls above Feed the
 // Oogas, which stays whole at the panel's foot without the panel scrolling, the slab's foot reachable over it and never
-// under it. However few entries either list holds, even none, the donors keep the window five donor rows fill and the
-// latest tips one at least as tall.
-const bananaWindowsMatch = (short, full) => short.visible && short.window > 0 && Math.abs(short.window - full.window) <= 0.5 && short.recentWindow >= full.window - 0.5;
+// under it. A list with no rows gives its space to its message.
+const bananaWindowsMatch = (short, full) => short.visible && full.window > 0
+  && (short.rows ? !short.donorNote && Math.abs(short.window - full.window) <= 0.5 : short.donorNote && short.window === 0)
+  && (short.latest ? !short.recentNote && short.recentWindow >= full.window - 0.5 : short.recentNote && short.recentWindow === 0);
 // A signed-in contributor's sheet: the account the sheet reads its tabs from, laid out again through its own resize
 // path, and put back after.
 const BANANA_SIGN_IN = `window.__bananaAccount = BL.net.state.me; BL.net.state.me = { id: 5, login: "footer", display: "Footer" }; window.dispatchEvent(new Event("resize"))`;
@@ -23847,7 +23856,7 @@ const hudVisit = { name: "hub HUD lifetime", why: "regression: scene visits recr
     // The later steps on this page find the panel as it was.
     await b.evaluate('if (BL.sheet.visible(document.getElementById("bananas-panel"))) BL.sheet.closePanel("bananas")');
     if (was) await b.evaluate(`__ooga.hud.selectTab(${JSON.stringify(was)})`);
-    record("HUD lifetime: the Bananas panel lists every donor in rank order inside a five-row window, the latest tips in a window at least as tall that takes the slab's spare room however few either holds, and each scrolls to its last entry",
+    record("HUD lifetime: the Bananas panel lists every donor in rank order inside a five-row window, the latest tips in a window at least as tall that takes the slab's spare room, and each scrolls to its last entry or collapses to its empty message",
       short.rows < 5 && short.rows === short.donors && short.names && bananaWindowsMatch(short, lists) && bananaListsHold(lists) && lists.rows > 10
       && tall.visible && !tall.slabScrolls && tall.fills && Math.abs(tall.window - lists.window) <= 0.5 && tall.recentWindow > tall.window + 100 && bananaFeedFooted(tall), JSON.stringify({ short, lists, tall }));
     record("HUD lifetime: in a short desktop drawer the Bananas slab scrolls above Feed the Oogas, which stays whole at the panel's foot over nothing, and both lists still reach their last entry",
