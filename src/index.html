@@ -550,7 +550,7 @@
         </div>
       </section>
       <section class="panel" data-panel="roster" id="roster-panel" role="region" aria-label="Contributing Oogas">
-        <!-- The title, Sorted by and the list (#roster) are built here by roster-panel.js, shared with Ooga Chat. -->
+        <!-- The title, Sort by and the list (#roster) are built here by roster-panel.js, shared with Ooga Chat. -->
         <div class="panel-foot" id="account" hidden>
           <div class="reactions" id="cloud-reactions" hidden></div>
           <div class="reactions" id="cloud-chat-reactions" hidden></div>
@@ -571,25 +571,28 @@
         <details class="players-settings" id="players-settings">
           <summary>Advanced settings</summary>
           <div class="players-settings-content">
-            <label class="players-speak" hidden><input type="checkbox" id="players-auto-pause"> Automatically pause voice links in locked bedrooms</label>
             <div class="players-hearing" id="players-hearing">
               <label class="players-hearing-label" for="players-hearing-range">Hearing range</label>
               <input type="range" id="players-hearing-range" min="1" max="61" step="1" value="61" aria-describedby="players-hearing-help" aria-valuetext="No limit">
               <output class="players-hearing-value" id="players-hearing-value" for="players-hearing-range">No limit</output>
               <span class="players-hearing-help" id="players-hearing-help">Voices at or beyond this range are automatically muted</span>
             </div>
+            <h3 class="section-head">Voice preferences</h3>
+            <label class="players-speak" hidden><input type="checkbox" class="ui-setting" id="players-auto-pause"> Automatically pause voice links in locked bedrooms</label>
+            <label class="players-speak" id="players-speak" hidden><input type="checkbox" class="ui-setting" id="players-speak-input"> Read joins aloud</label>
+            <label class="players-speak" id="players-keys" title="Keeps your microphone shut on key and mouse clicks between your words. Adds a short delay to your voice." hidden><input type="checkbox" class="ui-setting" id="players-keys-input"> Keyboard noise filter</label>
+            <label class="players-speak"><input type="checkbox" class="ui-setting" id="players-mute-duels" aria-describedby="players-mute-duels-help"> Automatically mute duelists</label>
+            <p class="help" id="players-mute-duels-help">Until their duel ends. Your own duel pair is exempt.<br>Manual mute and volume choices stay unchanged.</p>
             <div id="players-diagnostics" hidden>
+              <h3 class="section-head">Privacy</h3>
               <div class="diagnostics-label">
-                <label class="players-speak"><input type="checkbox" id="players-diagnostics-input" aria-describedby="players-diagnostics-help"> Report dropout diagnostics</label>
+                <label for="players-diagnostics-input">Report dropout diagnostics</label>
                 <button type="button" id="players-diagnostics-info" aria-label="About dropout diagnostics" aria-expanded="false" aria-controls="players-diagnostics-help" aria-describedby="players-diagnostics-help">?</button>
+                <input type="checkbox" class="ui-setting" id="players-diagnostics-input" aria-describedby="players-diagnostics-help">
               </div>
               <p class="help" id="players-diagnostics-help" role="tooltip" hidden>Optional: send notable connection dropouts to our Cloudflare service, linked to your signed-in account, for later analysis. No voice, chat, names or positions. Kept for up to 8 days; account deletion removes reports. Your choice is remembered for this account in this browser. Turning this off stops new reports.</p>
               <p class="help" id="players-diagnostics-status">Off</p>
             </div>
-            <label class="players-speak" id="players-speak" hidden><input type="checkbox" id="players-speak-input"> Read joins aloud</label>
-            <label class="players-speak" id="players-keys" title="Keeps your microphone shut on key and mouse clicks between your words. Adds a short delay to your voice." hidden><input type="checkbox" id="players-keys-input"> Keyboard noise filter</label>
-            <label class="players-speak"><input type="checkbox" id="players-mute-duels" aria-describedby="players-mute-duels-help"> Automatically mute duelists</label>
-            <p class="help" id="players-mute-duels-help">Until their duel ends. Your own duel pair is exempt.<br>Manual mute and volume choices stay unchanged.</p>
           </div>
         </details>
         <div class="players slab" id="players-list">

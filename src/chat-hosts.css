@@ -485,6 +485,27 @@
   position: absolute; bottom: calc(100% + 5px); left: 0; z-index: 3; box-sizing: border-box; width: 100%; padding: 8px;
   border: 1px solid #dfbe774d; --slab-dark: #161816; border-radius: var(--ui-r); background: #161816fa; box-shadow: 0 8px 28px #0009;
 }
+/* Public voice keeps four stable targets while a device or permission changes. */
+#account:not([data-chat="true"]) .cloud-foot { align-items: stretch; }
+#account:not([data-chat="true"]) .cloud-foot-actions > button:not([hidden]) {
+  display: flex; flex: 1 0 0; flex-direction: column; gap: 3px; align-items: center; justify-content: center;
+  width: auto; min-width: 0; height: auto; min-height: 48px; padding: 3px 2px; border: 0;
+  background: none; box-shadow: none; text-align: center; font: 650 12px/1.2 var(--ui-font);
+  white-space: normal; overflow-wrap: anywhere;
+}
+#account:not([data-chat="true"]) .cloud-foot #account-voice { min-width: 0; flex-grow: 1.45; color: var(--ui-on-text); }
+#account:not([data-chat="true"]) .cloud-foot #account-mute { min-width: 0; }
+#account:not([data-chat="true"]) .cloud-foot-actions > button.microphone-picker { padding-inline-end: 2px !important; }
+#account:not([data-chat="true"]) .microphone-picker::after { display: none; }
+#account:not([data-chat="true"]) .cloud-foot svg { width: 19px; height: 19px; }
+#account:not([data-chat="true"]) .oc-reaction-toggle::after { content: "React"; }
+#account:not([data-chat="true"]) .oc-reaction-toggle svg { color: var(--ui-gold-bright); }
+#account:not([data-chat="true"]) .cloud-foot-actions > button:enabled:is(:hover, [aria-expanded="true"]) { background: var(--ui-face-hover); }
+#account:not([data-chat="true"]) :is(.microphone-picker, #account-voice)::before {
+  content: ""; width: 19px; height: 19px; background: currentColor; mask: var(--voice-icon) center / contain no-repeat;
+}
+#account .microphone-picker { --voice-icon: var(--voice-input); }
+#account-voice { --voice-icon: var(--voice-join); }
 /* Requests, joining and leaving use the same slot, even with a host's two chat actions. */
 #account[data-chat="true"] .cloud-foot :is(#account-voice, .hc-ask) { width: 148px; min-width: 0; }
 @container panel-foot (max-width: 339px) {

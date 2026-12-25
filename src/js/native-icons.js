@@ -8,8 +8,11 @@
   const NS = "http://www.w3.org/2000/svg";
   // The dropdown triangle on the island, World Map and Ooga Chat. The views own images in Chat.
   // native.css uses the same SVG for the select arrow and the button mask.
-  const caret = `<svg xmlns="${NS}" viewBox="0 0 10 5"><path fill="#f3efe4" d="M0 0h10L5 5Z"/></svg>`;
-  window.document?.documentElement?.style?.setProperty?.("--dropdown-caret", `url("data:image/svg+xml,${encodeURIComponent(caret)}")`);
+  const mask = (name, svg) => window.document?.documentElement?.style?.setProperty?.(name, `url("data:image/svg+xml,${encodeURIComponent(svg)}")`);
+  mask("--dropdown-caret", `<svg xmlns="${NS}" viewBox="0 0 10 5"><path fill="#f3efe4" d="M0 0h10L5 5Z"/></svg>`);
+  const action = (name, d) => mask(`--voice-${name}`, `<svg xmlns="${NS}" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="${d}"/></svg>`);
+  action("input", "M9 5.5a3 3 0 0 1 6 0v5a3 3 0 0 1-6 0zM5 11a7 7 0 0 0 14 0M12 18v4m-3 0h6");
+  action("join", "M13 3h7v18h-7M3 12h12m-5-5 5 5-5 5");
   // name: [class, viewBox, crisp, [[fill, d, class?], ...]] or a circle list for the round online mark.
   const ICONS = {
     bananas: ["banana-icon", "-0.5 0 9 10", true, [
