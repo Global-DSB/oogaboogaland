@@ -421,21 +421,41 @@
 
     <!-- The character studio's buttons (scene-studio.js), down the left side under the banner. -->
     <nav class="presets studio-side" aria-label="Character Studio" data-scene="studio" hidden>
-      <button type="button" data-action="studio-stand">Stand</button>
-      <button type="button" data-action="studio-chair">Chair</button>
-      <button type="button" data-action="studio-bed">Bed</button>
-      <button type="button" data-action="studio-hammock">Hammock</button>
-      <button type="button" data-action="studio-fire">Fire</button>
-      <button type="button" data-action="studio-physics" title="Loose crates, dice and barrels to knock about">Physics</button>
-      <button type="button" data-action="studio-pond" title="A pond to splash in: waves, floating props">Pond</button>
-      <button type="button" data-action="studio-props" title="Every loose prop back where it stood">Reset props</button>
-      <button type="button" data-action="studio-eyes" aria-pressed="false" title="Through the Ooga's own eyes">1st person</button>
-      <button type="button" data-action="studio-third" aria-pressed="false" title="From behind and a little above; in combat, over its shoulder">3rd person</button>
-      <button type="button" data-action="studio-combat">Carry</button>
-      <button type="button" data-action="studio-free" aria-pressed="false" title="A camera of your own, flown anywhere round the Ooga">Free cam</button>
-      <button type="button" data-action="studio-night">Day</button>
-      <button type="button" data-action="studio-build" aria-pressed="false" title="A new Ooga's female build (reloads)">Female</button>
-      <button type="button" data-action="studio-speak" title="Say its voice lines in turn">Speak</button>
+      <details open>
+        <summary>Pose</summary>
+        <div>
+          <button type="button" data-action="studio-stand">Stand</button>
+          <button type="button" data-action="studio-chair">Chair</button>
+          <button type="button" data-action="studio-bed">Bed</button>
+          <button type="button" data-action="studio-hammock">Hammock</button>
+          <button type="button" data-action="studio-fire">Fire</button>
+        </div>
+      </details>
+      <details>
+        <summary>Test scene</summary>
+        <div>
+          <button type="button" data-action="studio-physics" title="Loose crates, dice and barrels to knock about">Physics</button>
+          <button type="button" data-action="studio-pond" title="A pond to splash in: waves, floating props">Pond</button>
+          <button type="button" data-action="studio-props" title="Every loose prop back where it stood">Reset props</button>
+        </div>
+      </details>
+      <details>
+        <summary>Camera &amp; play</summary>
+        <div>
+          <button type="button" data-action="studio-eyes" aria-pressed="false" title="Through the Ooga's own eyes">1st person</button>
+          <button type="button" data-action="studio-third" aria-pressed="false" title="From behind and a little above; in combat, over its shoulder">3rd person</button>
+          <button type="button" data-action="studio-combat">Carry</button>
+          <button type="button" data-action="studio-free" aria-pressed="false" title="A camera of your own, flown anywhere round the Ooga">Free cam</button>
+        </div>
+      </details>
+      <details>
+        <summary>Appearance</summary>
+        <div>
+          <button type="button" data-action="studio-night">Day</button>
+          <button type="button" data-action="studio-build" aria-pressed="false" title="A new Ooga's female build (reloads)">Female</button>
+          <button type="button" data-action="studio-speak" title="Say its voice lines in turn">Speak</button>
+        </div>
+      </details>
     </nav>
     <!-- The studio's This Ooga panel (scene-studio.js), down the right side: what the character's file gives its Ooga,
          and how much of the intake's 32,768 bytes it takes. It stands against the right edge, its left edge a grip
