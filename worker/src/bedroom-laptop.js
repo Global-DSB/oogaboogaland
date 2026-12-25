@@ -77,12 +77,14 @@ const audience = (room, p, r, audio) => {
   return Math.hypot(r.door - along, across) < 8 ? 1 : 0;
 };
 
+const eligible = (room, q, source, now) => q.watchKey === source.gate.key && q.watchUntil >= now ?
+  audience(room, q, source.gate, source.msg.audio) : 0;
+
 // Recheck live admission even between audience updates.
 const receives = (room, q, source, audio, now) => {
   const required = audio ? 1 : 2;
-  return q !== source.host && q.laptopSource === source && q.watchUntil >= now &&
-    q.watchKey === source.gate.key && q.laptopLevel >= required &&
-    audience(room, q, source.gate, audio) >= required;
+  return q !== source.host && q.laptopSource === source &&
+    q.laptopLevel >= required && eligible(room, q, source, now) >= required;
 };
 
 export class BedroomLaptop {
@@ -157,19 +159,26 @@ export class BedroomLaptop {
     }
     // The idle desktop can be projected before a tab or link is chosen.
     const media = source?.msg.op === "project" ? null : source?.msg;
+    const limited = media?.op === "tab" && room.env.ENVIRONMENT === "production";
     let viewers = 0, listeners = 0;
+    // Reserve existing places before considering arrivals. A change of
+    // audience (crossing the doorway) needs a place on the new side.
+    if (limited) for (const q of room.players.values()) {
+      if (q.laptopSource !== source || q.laptopLevel !== eligible(room, q, source, now)) continue;
+      if (q.laptopLevel === 2) viewers++;
+      if (q.laptopLevel === 1) listeners++;
+    }
     for (const q of room.players.values()) {
       if (!q.watchKey || q === source?.host) continue;
       const r = room.bedrooms.rooms.get(q.watchKey);
-      let level = source && source.gate === r && q.watchUntil >= now ?
-        audience(room, q, r, source.msg.audio) : 0;
-      // Keep separate places for the common area so listeners never displace
-      // viewers. An idle projector doesn't relay pictures or audio.
-      const limited = media?.op === "tab" && room.env.ENVIRONMENT === "production";
-      const waiting = limited && level === 2 && viewers >= 4;
-      if (waiting || limited && level === 1 && listeners >= 4) level = 0;
-      if (level === 2) viewers++;
-      if (level === 1) listeners++;
+      let level = source ? eligible(room, q, source, now) : 0;
+      const reserved = limited && q.laptopSource === source && q.laptopLevel === level;
+      const waiting = limited && !reserved && level === 2 && viewers >= 4;
+      if (!reserved) {
+        if (waiting || limited && level === 1 && listeners >= 4) level = 0;
+        if (level === 2) viewers++;
+        if (level === 1) listeners++;
+      }
       const owner = !!owns(room, q, r);
       const projecting = !!(level && source.projecting);
       if (reply === q || q.laptopWaiting !== waiting || q.laptopProjecting !== projecting ||

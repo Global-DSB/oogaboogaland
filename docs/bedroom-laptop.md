@@ -4,7 +4,7 @@ The [production approval](https://github.com/OogaBoogaX/oogaboogaland/issues/179
 
 Production allows screen sharing only. The island checks the owner’s numeric account, the exact door, the active study and admission. A move never transfers access. Remove `BEDROOM_HQ2_MEDIA` from the production Worker to disable sharing. Other rooms and staging have no access.
 
-The relay carries up to four video viewers plus four audio-only listeners in production. A fifth admitted viewer sees a full notice. When a place opens, the next eligible subscriber receives the stream. The host sends no pictures without viewers and no audio without an audience. The island uses its existing socket, with no new service or recording. At ten pictures and about twelve audio packets a second, one continuous hour adds about 79,200 incoming packets before control traffic. [Cloudflare counts](https://developers.cloudflare.com/durable-objects/platform/pricing/) twenty incoming messages per billed request. An active relay also keeps the island awake and rechecks publication every five seconds.
+The relay carries up to four video viewers plus four audio-only listeners in production. Eligible viewers and listeners keep their places. Moving between the room and the hall requires space in the new audience. A fifth admitted viewer sees a full notice. When a place opens, the next eligible subscriber receives the stream. The host sends no pictures without viewers and no audio without an audience. The island uses its existing socket, with no new service or recording. At ten pictures and about twelve audio packets a second, one continuous hour adds about 79,200 incoming packets before control traffic. [Cloudflare counts](https://developers.cloudflare.com/durable-objects/platform/pricing/) twenty incoming messages per billed request. An active relay also keeps the island awake and rechecks publication every five seconds.
 
 ## Local setup
 
@@ -12,7 +12,7 @@ Use the integrated Personal Bedrooms build (#1778, #1781, #1780, #1779 and #1783
 
 1. Stage the local site with `BEDROOM_LAPTOP_OWNER=95375789 npm run build:site`. Worker builds include the same-origin audio worklet. This option also permits the YouTube frame on the local site.
 2. Use the local Worker with `ENVIRONMENT=local`, a loopback HTTP `SITE_ORIGIN`, character repositories, bedroom access, privacy, interiors and editor enabled. Set `BEDROOM_LAPTOP_OWNER` to the same numeric GitHub ID on the Worker. The example selects w-s-bitcoin.
-3. Publish the ordinary `writing-desk` preset in the owner's verified room. The [HQ 2 example](https://github.com/w-s-bitcoin/ooga/blob/46317a1/main-room/room.json) uses cedar and amber. No custom script, link or account identifier belongs in the layout.
+3. Publish the ordinary `writing-desk` preset in the owner's verified room. The [HQ 2 example](https://github.com/w-s-bitcoin/ooga/blob/46317a1/main-room/room.json) uses cedar and amber. No custom script, link or account identifier belongs in the layout. The local editor keeps its study default for saved desks even when the active design uses a console.
 4. Sign in and enter the room. Open **Room controls** and use **Laptop & projector** to paste a YouTube URL or choose **Share screen**. Stop the current source before switching. The editor shows the idle laptop and moves it with the worktop.
 
 ### HQ 2 furnishings

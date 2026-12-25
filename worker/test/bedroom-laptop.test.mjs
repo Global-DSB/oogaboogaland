@@ -41,12 +41,17 @@ test("rule: only the approved HQ 2 study can host in production, with separate p
     return p;
   };
   const owner = join(id, true);
-  for (let n = 10; n < 20; n++) join(n, n < 15);
+  // These two joined the island first but arrive at the room last.
+  const lateViewer = join(14, true), lateListener = join(19, false);
+  lateViewer.inHub = lateListener.inHub = false;
+  for (let n = 10; n < 19; n++) if (n !== 14) join(n, n < 15);
   await laptop.command(owner, { op: "youtube", key, id: "abcdefghijk", start: 0 });
   assert.equal(laptop.source, null);
   await laptop.command(owner, { op: "project", key, on: true });
   assert.ok(laptop.source.projecting);
   await laptop.command(owner, { op: "tab", key, audio: true });
+  lateViewer.inHub = lateListener.inHub = true;
+  laptop.sync();
   assert.equal(laptop.source.viewers, 4);
   assert.equal(laptop.source.listeners, 4);
   assert.deepEqual(sent.filter(s => s.msg.waiting).map(s => s.ws), [14]);
@@ -57,6 +62,11 @@ test("rule: only the approved HQ 2 study can host in production, with separate p
   laptop.frame(owner, sound, AUDIO);
   assert.deepEqual(sent.filter(s => s.msg === picture).map(s => s.ws), [10, 11, 12, 13]);
   assert.deepEqual(sent.filter(s => s.msg === sound).map(s => s.ws), [10, 11, 12, 13, 15, 16, 17, 18]);
+  players.get(15).inHub = false;
+  laptop.sync();
+  assert.equal(lateListener.laptopLevel, 1);
+  assert.equal(lateViewer.laptopLevel, 0);
+  assert.equal(laptop.source.listeners, 4);
   gate.audible = 0;
   players.get(10).bedroom = null;
   sent.length = 0;
@@ -73,6 +83,13 @@ test("rule: only the approved HQ 2 study can host in production, with separate p
   owner.laptopStartAt = 0;
   await laptop.command(owner, { op: "tab", key, audio: true });
   assert.equal(laptop.source, null);
+  const local = { ...env, ENVIRONMENT: "local", BEDROOM_EDITOR: "1", SITE_ORIGIN: "http://localhost:8787",
+    BEDROOM_LAPTOP_OWNER: String(id) };
+  await DB.batch(publishRoom(DB, id, 101, { ...layout, furniture: "console", study: false }));
+  const preview = (await list(local)).find(row => row.key === key);
+  assert.equal(preview.layout.furniture, "console");
+  assert.ok(preview.laptop && !preview.screenShare, "saved desk slots retain the local pilot default");
+  assert.ok((await list(env)).every(row => !row.laptop && !row.screenShare));
   DB.raw.exec("UPDATE main_room_claims SET room_key='HQ-23' WHERE repo_id=101");
   await DB.batch(publishRoom(DB, id, 101, { ...layout, room: "HQ-23" }));
   assert.ok((await list(env)).every(row => !row.laptop && !row.screenShare));
