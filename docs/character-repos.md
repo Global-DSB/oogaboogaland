@@ -191,6 +191,32 @@ Review the named differences with the owner. Don't replace their builder
 or settings to force a match. The comparison covers the body only. Check
 personal outfits, movement clips, pets and special actions separately.
 
+### Upgrade a standard 1 checkout
+
+Use the clean OBL build above. Verify the linked repository, owner and default
+branch first. A repository rename is a separate choice. Keep the original
+branch and all unpublished work. Start with a fresh plan outside the checkout.
+
+```sh
+node scripts/personal-ooga.mjs upgrade your-login /path/to/ooga untracked/my-move
+```
+
+Review the proposed `ooga.json`. With the owner's approval, move the **whole**
+declared folder from `characters/` to `character/` with its exact spelling
+and replace the manifest in the same change. An empty list stays empty.
+Leave other folders alone. Keep `move.json` local. Before committing, run
+
+```sh
+node scripts/personal-ooga.mjs verify-upgrade your-login /path/to/ooga untracked/my-move
+```
+
+The check reads the moved files as data and compares their names, bytes
+and executable bits to the local plan. Check scripts and workflow paths
+outside the moved folder separately. Resolve conflicting paths, links,
+multiple declarations or oversized folders with the owner. Run completion
+only after verification so that new backups never mask a changed file.
+Neither command writes to the checkout or publishes.
+
 ### Finish a partial migration
 
 If your manifest already names your character, keep the original checkout intact.

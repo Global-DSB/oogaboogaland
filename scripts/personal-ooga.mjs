@@ -31,7 +31,10 @@ const read = (path, limit, encoding = "utf8") => {
 };
 
 const castSource = handle => read(join(cast, handle + ".js"), 1024 * 1024);
-const readBake = file => read(file, globalThis.BL.characterBaked.LIMITS.bytes);
+// Match the Worker's UTF-8 decoder for JSON. Fingerprint the original bytes separately.
+const readJson = (path, limit) => read(path, limit).replace(/^\uFEFF/, "");
+const readBake = file => readJson(file, globalThis.BL.characterBaked.LIMITS.bytes);
+const manifestAt = repo => parseManifest(readJson(join(repo, "ooga.json"), MANIFEST_BYTES));
 const castHelpers = () => sharedHelpers(readdirSync(cast).filter(f => f.endsWith(".js")).map(f => castSource(f.slice(0, -3))));
 
 // Only fixed paths and handles checked against the cast can reach here.
@@ -50,7 +53,7 @@ const stage = (out, manifest, files) => {
 };
 
 const checkout = repo => {
-  const manifest = parseManifest(read(join(repo, "ooga.json"), MANIFEST_BYTES));
+  const manifest = manifestAt(repo);
   if (manifest.standard !== 2) throw new Error("Upgrade the repository to standard 2 first");
   return manifest;
 };
@@ -137,7 +140,7 @@ export const ownerCast = (login, repo) => {
   if (!owner) throw new Error("No reviewed cast entry for " + login);
   const row = castRow(owner.handle);
   if (!repo) return row;
-  const manifest = parseManifest(read(join(repo, "ooga.json"), MANIFEST_BYTES));
+  const manifest = manifestAt(repo);
   const names = manifest.characters.filter(matchesOwner(login, row.handle));
   if (names.length > 1) throw new Error("Resolve multiple current or former character entries first");
   if (!names.length) {
@@ -189,6 +192,65 @@ const present = (dir, name) => {
   if (matches.length && (matches.length !== 1 || matches[0] !== name)) throw new Error("Resolve spelling of " + name + " first");
   return matches.length ? lstatSync(join(dir, name)) : null;
 };
+// A folder move must carry the owner's files intact, even a builder or
+// artwork the island knows nothing about. Hash only, with no followed links.
+const folderStamp = dir => {
+  const hash = createHash("sha256");
+  let entries = 0, remaining = 32 * 1024 * 1024;
+  const walk = (base, prefix, depth) => {
+    const seen = new Set();
+    for (const name of readdirSync(base).sort()) {
+      if (++entries > 2048 || depth > 16) throw new Error("Review the character folder size before upgrading");
+      const key = name.normalize().toLowerCase();
+      if (seen.has(key) || key === ".git") throw new Error("Resolve conflicting character paths before upgrading");
+      seen.add(key);
+      const path = join(base, name), stat = lstatSync(path);
+      if (stat.isDirectory()) walk(path, prefix + name + "/", depth + 1);
+      else {
+        const bytes = read(path, remaining, null);
+        remaining -= bytes.length;
+        hash.update(JSON.stringify([prefix + name, !!(stat.mode & 0o100), bytes.length]));
+        hash.update(bytes);
+      }
+    }
+  };
+  walk(dir, "", 0);
+  return hash.digest("hex");
+};
+
+// Read only the checkout. The local plan contains no player code or file
+// contents and is never used to select paths in the verification pass.
+export const upgrade = (login, repo, plan, verify = false) => {
+  if (!LOGIN.test(login)) throw new Error("Expected a GitHub login");
+  outside(repo, plan);
+  if (!present(repo, "ooga.json")?.isFile()) throw new Error("Expected ooga.json");
+  const manifest = manifestAt(repo);
+  if (manifest.standard !== (verify ? 2 : 1)) throw new Error("Check the current repository standard");
+  const [handle] = manifest.characters;
+  if (manifest.characters.length > 1) throw new Error("Resolve multiple declared characters with the owner first");
+  const record = { login: login.toLowerCase(), handle: handle ?? null };
+  if (handle) {
+    const from = verify ? "character" : "characters", to = verify ? "characters" : "character";
+    const target = present(repo, to);
+    if (target && (!target.isDirectory() || present(join(repo, to), handle)))
+      throw new Error("Resolve conflicting character folders before upgrading");
+    const parent = join(repo, from), dir = join(parent, handle);
+    if (!present(repo, from)?.isDirectory() || !present(parent, handle)?.isDirectory() || !present(dir, "character.json")?.isFile())
+      throw new Error("Expected the declared character folder and body");
+    checkCharacter(readBake(join(dir, "character.json")), handle, login, true);
+    record.files = folderStamp(dir);
+  }
+  const proposed = { standard: 2, characters: manifest.characters };
+  if (verify) {
+    if (Object.keys(manifest).length !== 2 || read(join(plan, "move.json"), MANIFEST_BYTES) !== json(record))
+      throw new Error("The owner, declared folder, files or settings differ from the move plan");
+    return "Standard 2 move verified. Check any external build paths before publishing.";
+  }
+  stage(plan, proposed, [["move.json", json(record)]]);
+  return (handle ? "Move characters/" + handle + " to character/" + handle + " without editing any files. " : "") +
+    "Review the proposed ooga.json and apply it with the move in one commit. Keep move.json local. Run verify-upgrade before publishing.";
+};
+
 const existingFile = (dir, path) => {
   const parts = path.split("/");
   if (parts.length === 2) {
@@ -502,6 +564,8 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     console.log(JSON.stringify({ room: primary.room, layouts: ["Home", ...alternatives.map(slot => slot.name)] }));
     console.log("Local file check only. Confirm the current door and active design on the island.");
   }
+  else if ((command === "upgrade" || command === "verify-upgrade") && args.length === 3)
+    console.log(upgrade(...args, command === "verify-upgrade"));
   else if (command === "migrate" && args.length === 3) await migrate(...args);
   else if (command === "complete" && args.length === 3) await migrate(...args, true);
   else if ((command === "legacy" && args.length === 3 && args[2]) || (command === "verify-legacy" && args.length === 2))
@@ -538,5 +602,5 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       if (differences.length) throw new Error(name + " needs review: " + differences.join(", "));
       exportCast(login, handle, bake, args.at(-1), command === "add" ? args[3] : null, text, result.portrait, result.archived);
     }, exact);
-  } else throw new Error("Expected complete <login> <checkout> <new-dir>, legacy <login> <checkout> <new-dir>, verify-legacy <login> <checkout>, audit <new-dir> [snapshot-dir], migrate <login> <--new | checkout> <new-dir>, verify <login> <checkout> <published.json>, check <handle ... | --all>, export <login> <handle> <--fresh | bake.json> <new-dir>, add <login> <handle> <--fresh | bake.json> <checkout> <new-dir>, verify-migration <login> <checkout> <published.json>, room <checkout> [<layout.json> <new-dir>] or room-design <checkout | --new> <door> <new-dir> [key=value ...]");
+  } else throw new Error("Expected upgrade <login> <checkout> <new-plan>, verify-upgrade <login> <checkout> <plan>, complete <login> <checkout> <new-dir>, legacy <login> <checkout> <new-dir>, verify-legacy <login> <checkout>, audit <new-dir> [snapshot-dir], migrate <login> <--new | checkout> <new-dir>, verify <login> <checkout> <published.json>, check <handle ... | --all>, export <login> <handle> <--fresh | bake.json> <new-dir>, add <login> <handle> <--fresh | bake.json> <checkout> <new-dir>, verify-migration <login> <checkout> <published.json>, room <checkout> [<layout.json> <new-dir>] or room-design <checkout | --new> <door> <new-dir> [key=value ...]");
 }
