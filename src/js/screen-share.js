@@ -107,7 +107,7 @@
   };
   // Venues supply a canvas, local sound positions and a transport. Audience
   // flags save encoding work. The server still decides who receives each packet.
-  const create = ({ surface, stream, send, stop, status, watch, ear, audience, sound, preview = false }) => {
+  const create = ({ surface, stream, send, stop, status, needsGesture, watch, ear, audience, sound, preview = false }) => {
     const canvas = surface.canvas, g = canvas.getContext("2d");
     let active = true, video, frame, crop, encoding = false, decoding = false, next = 0;
     let ctx, transport, pcm, left, right, source, sender, volume;
@@ -218,8 +218,11 @@
     }
     let signal = false;
     const audioStatus = () => {
+      if (!active) return;
+      const paused = ctx.state !== "running" || transport.state !== "running";
+      needsGesture?.(paused);
       if (stream && audio?.readyState !== "live") status("Shared audio ended. Video is still live.");
-      else if (ctx.state !== "running" || transport.state !== "running") status("Use Enable audio to resume.");
+      else if (paused) status("Use Enable audio to resume.");
       else if (stream && !signal) status("Audio ready. Waiting for sound from the source.");
       else status(monitor ? sound.notice : "Sharing audio. You hear the original source to avoid echo.");
     };
@@ -241,6 +244,7 @@
         pcm = new AudioWorkletNode(transport, "screen-share-pcm", {
           numberOfInputs: stream ? 1 : 0, numberOfOutputs: stream ? 0 : 1,
           outputChannelCount: stream ? [] : [2], channelCount: 2, channelCountMode: "explicit", processorOptions: { sender: !!stream } });
+        ctx.onstatechange = transport.onstatechange = audioStatus;
         if (stream) {
           if (audio?.readyState !== "live") { audioStatus(); return; }
           audio.onended = audioStatus;
@@ -369,6 +373,8 @@
       if (video) { video.cancelVideoFrameCallback?.(frame); video.pause(); video.srcObject = null; video.remove(); }
       if (stream) for (const track of stream.getTracks()) { track.onended = null; track.stop(); }
       pcm?.port.close();
+      if (ctx) ctx.onstatechange = null;
+      if (transport) transport.onstatechange = null;
       source?.disconnect();
       if (sender !== source) sender?.disconnect();
       if (transport !== ctx) transport?.close();

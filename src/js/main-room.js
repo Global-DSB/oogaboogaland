@@ -475,7 +475,8 @@
         });
         copy();
       } else if (mine) {
-        message("Visit an open bedroom to move or another owner’s room to request a swap. Publish decor in main-room/room.json.");
+        message(site.laptop && claim.library ? "To move or swap, visit another room." :
+          "Visit an open bedroom to move or another owner’s room to request a swap. Publish decor in main-room/room.json.");
         copy();
       } else if (!site) {
         message("Move from " + home + " to " + here + " and bring your personal decor.");
@@ -579,10 +580,10 @@
       sound.hidden = !interior;
       note.parentNode.hidden = hidden;
       if (media) {
-        const dock = folded ? bar : media.panel;
+        const dock = folded ? bar : card;
         if (media.live.parentNode !== dock) {
           if (folded) bar.append(media.live);
-          else media.panel.prepend(media.live);
+          else media.panel.before(media.live);
         }
       }
       if (hidden) {

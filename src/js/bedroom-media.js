@@ -71,7 +71,11 @@
       return { row, input, paint };
     };
     const sound = element(body, "section");
-    button(sound, "Enable audio", () => tab?.listen().catch(() => note("Could not resume shared audio.")));
+    const enable = button(sound, "Enable audio", () => tab?.listen().catch(() => note("Could not resume shared audio.")));
+    const needsGesture = needed => {
+      enable.hidden = !needed;
+      sound.hidden = !needed && !tab.monitor;
+    };
     const volume = slider(sound, "Volume", 0, 100, 70, value => tab?.volume(value / 100));
     // The owner frames the picture sent to both room displays and guests.
     // Fullscreen fit below is a local choice and never changes that picture.
@@ -197,9 +201,8 @@
       element(controls, "small", share.disabled ? "To share, open your room in a desktop browser that supports screen sharing." :
         "Guests inside can watch. Include tab audio to let people hear through open doors and windows. Check for private notifications.");
       if (/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(location.origin)) localLinks();
-      end = button(live, "Stop", stop);
+      end = button(live, "Stop sharing", stop);
       end.className = "menu-button";
-      end.setAttribute("aria-label", "Stop sharing");
     };
     const render = () => {
       live.hidden = !owner || !media && !stream;
@@ -214,7 +217,7 @@
       }
       framing.hidden = !owner || !tab?.crop;
       full.hidden = !tab || level !== 2 || !viewer.requestFullscreen;
-      sound.hidden = !tab || !media.audio;
+      sound.hidden = !tab || !media.audio || !tab.monitor && enable.hidden;
       volume.row.hidden = !tab?.monitor;
       rejoin.hidden = !youtube;
       showMedia(owner || media ? menu : null);
@@ -248,7 +251,8 @@
         if (media?.op === "tab") {
           clearTimeout(closeTimer);
           if (owner && !stream) { stop(); return; }
-          tab = BL.screenShare.create({ surface, stream, send, stop, status: note, watch, ear, audience,
+          enable.hidden = true;
+          tab = BL.screenShare.create({ surface, stream, send, stop, status: note, needsGesture, watch, ear, audience,
             sound: roomSound(site), preview: BL.bedroomInteriors.preview });
           if (tab.crop) {
             fill = tab.browser;

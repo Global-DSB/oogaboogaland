@@ -119,10 +119,11 @@ Use `BL.screenShare.select()` in the presenter's click handler. Show who can
 watch and hear before opening the picker. Stop late or cancelled tracks.
 Start `BL.screenShare.create` with a canvas surface and version, the selected
 stream for the host or null for a viewer, and the venue's send, stop, status
-and watch callbacks. Pass the listener pose and update the audience's video
+and watch callbacks. The optional `needsGesture` callback tells the venue
+when to show its audio resume button. Pass the listener pose and update the audience's video
 and audio flags in place from the server. Call update for the listener, packet
 for authorized frames and dispose on exit. Discard outstanding pictures on
-loss of picture access. Keep Stop and the current audience visible.
+loss of picture access. Keep the stop control and current audience visible.
 
 Supply a sound point or a pair of speakers, a transmission function, and
 optionally an opening with position and reach. A closed space returns zero
