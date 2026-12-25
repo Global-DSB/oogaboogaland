@@ -44,6 +44,7 @@ const preview = async (handle, text, digest, reference) => {
   // comparisons. The Chat-size portrait also goes in the owner's local files.
   const columns = ["portrait", "standing", "walking", "seated", "aim", "reloading"];
   const sheet = document.createElement("canvas");
+  if (reference) columns.push("bare head", "axe", "stride");
   sheet.width = 180 * columns.length;
   sheet.height = 480;
   const capture = row => {
@@ -101,6 +102,21 @@ const preview = async (handle, text, digest, reference) => {
       draw("hat " + item.id);
     }
     characterEquipment.clear(cave);
+    if (reference) {
+      const head = cave.parts.head, native = cave.parts.nativeHat || [], visible = native.map(n => n.visible);
+      const saved = { headOpen: cave.headOpen, headClosed: cave.headClosed, portraitHead: cave.portraitHead };
+      const geometry = head.geometry;
+      try {
+        Object.assign(cave, cave.bareHead());
+        head.geometry = cave.headOpen;
+        for (const node of native) node.visible = false;
+        draw("bare head");
+      } finally {
+        Object.assign(cave, saved);
+        head.geometry = geometry;
+        native.forEach((node, i) => { node.visible = visible[i]; });
+      }
+    }
     const weapon = cave.weapon;
     const equip = name => {
       crew.poseEquipment(cave, true, 0);

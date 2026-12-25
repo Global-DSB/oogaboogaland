@@ -15,7 +15,7 @@ export const comparisonInputs = async (login, original, fresh) => {
     const bytes = read(file, globalThis.BL.characterBaked.LIMITS.bytes, null);
     const json = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
     const name = JSON.parse(json)?.character?.handle;
-    if (name !== handle && name !== globalThis.BL.contributorIdentities.formerOf(login))
+    if (!name || (name !== handle && name !== globalThis.BL.contributorIdentities.formerOf(login)))
       throw new Error("Wrong character for " + handle);
     const { text } = checkCharacter(json, name, login);
     return { text, digest: await digestOf(text), file: digest(bytes) };
