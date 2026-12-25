@@ -18471,6 +18471,71 @@ dialog.poker-chips > p:empty { display:none; }
   font-family: var(--ui-font); color: var(--ui-text);
 }
 
+/* Keep the writer's tools distinct from actions on the whole board. */
+#chalk-modal .chalk-actions button { min-height: 44px; border: 0; box-shadow: none; }
+#chalk-modal #chalk-clean { color: #ffc3b3; background: #431c15; }
+#chalk-modal #chalk-reset { color: var(--accent-text); background: none; }
+#chalk-modal .chalk-actions button:focus-visible { outline: 2px solid var(--accent-text); outline-offset: -2px; }
+
+/* Preserve the resizable display's own scale and the mixed state of the All checkbox. */
+.board-floating .board-filter-list { background: none; }
+.board-floating .board-dots { min-width: 0; }
+.board-floating .board-dots .board-dot { min-width: 0; padding: 0; }
+.board-floating .board-filter-list label { justify-content: space-between; border-bottom: 1px solid var(--ui-edge); }
+.board-floating .board-filter-list input { order: 1; }
+.board-floating .board-filter-tabs { gap: 2px; }
+.board-floating .board-filter-tabs button { border: 0; box-shadow: none; }
+.board-floating .board-filter-menu .board-filter-done { border: 0; }
+.board-floating:has(.board-filter-menu:not([hidden])) .board-nav {
+  grid-template-areas: "pause prev pages position next";
+  grid-template-columns: var(--board-button) var(--board-button) minmax(0, 1fr) auto var(--board-button);
+}
+.board-floating:has(.board-filter-menu:not([hidden])) .board-nav::after {
+  content: attr(data-position); grid-area: position; font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+#model-modal .board-nav { grid-template-columns: 44px minmax(0, 1fr) 44px; }
+#model-modal .board-page { height: 44px; background: var(--ui-face); border: 0; }
+#model-count { grid-area: center; text-align: center; font-variant-numeric: tabular-nums; }
+#model-help { color: var(--ui-muted); font: 500 13px/1.35 var(--ui-font); background: none; padding: 0; border: 0; }
+#wp-reader .wpr-foot { letter-spacing: normal; font: 600 12px/1.4 var(--ui-font); gap: 2px 8px; }
+#wp-reader .wpr-credit { white-space: normal; overflow-wrap: anywhere; opacity: 1; }
+#wp-reader .wpr-page { letter-spacing: normal; }
+#wp-reader .wpr-site, #wp-reader .wpr-about { display: inline-flex; align-items: center; min-height: 44px; }
+#wp-reader .wpr-about { font: inherit; letter-spacing: normal; border: 0; }
+#wp-reader .wpr-close {
+  --ui-close-size: 44px; --ui-close-pad: 0; --ui-close-font: 20px; --ui-close-border: 0;
+  --close-face: var(--wood-dk); top: 5px; right: 5px;
+}
+#wp-reader .wpr-close:is(:hover, :focus-visible) { --close-face: #323735; outline: 2px solid var(--ui-gold); }
+#genesis-portal .gp-head { margin-bottom: 12px; }
+#genesis-portal .gp-q { border: 0; padding: 6px 0; background: none; }
+#genesis-portal .gp-btn { min-height: 44px; margin-top: 6px; border: 0; }
+#genesis-portal .gp-btn:focus-visible { outline: 2px solid var(--gn-gold); outline-offset: 2px; }
+#ooga-portal-menu ol { gap: 0; }
+#ooga-portal-menu ol li button {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 6px;
+  border: 0; border-bottom: 1px solid var(--ui-edge); background: none; box-shadow: none; color: var(--ui-text);
+}
+#ooga-portal-menu ol li button:enabled::after { content: "→"; color: var(--ui-on-text); }
+#ooga-portal-menu ol li button:enabled:hover { background: var(--ui-face-hover); }
+#hangar-keypad .hangar-keypad-keys [data-key="clear"] { color: var(--ui-text); background: var(--ui-face); border-color: transparent; }
+#hangar-keypad .hangar-keypad-keys button:focus-visible { outline: 2px solid var(--ui-gold); outline-offset: 1px; }
+#duel-stack :is(.duel-button, .duel-close) { min-height: 44px; }
+#duel-stack .duel-close { --ui-close-size: 44px; }
+#duel-stack .duel-invite .duel-button { flex: 1; min-width: 0; }
+#duel-stack .duel-invite-text { overflow-wrap: anywhere; }
+#duel-stack .duel-decline { background: none; border: 0; }
+#duel-target [data-duel="challenge"] { background: var(--ui-on-face); color: var(--ui-on-text); border: 0; }
+:root body .greeter-menu:not(.greeter-tour) { max-width: min(390px, calc(100vw - 24px)); }
+:root body .greeter-menu > .greeter-choice { white-space: normal; min-height: 44px; padding: 6px 12px; text-align: left; }
+:root body .greeter-menu .greeter-menu-title { margin: 0 0 4px; font: 700 15px/1.35 var(--ui-font); letter-spacing: normal; }
+:root body .greeter-menu .greeter-ask :is(input, button) { min-height: 44px; box-sizing: border-box; }
+:root body .greeter-menu .greeter-row button { flex: 1 1 0; min-height: 44px; }
+#dsb-ticket strong { display: block; line-height: 1.35; }
+#dsb-ticket button[data-action="dsb-board"] { background: none; color: #cbfbff; border-color: transparent; }
+#dsb-ticket button[data-action="dsb-dismiss"] { background: #ffcf57; color: #12212a; font-weight: 700; }
+#dsb-ticket button:focus-visible { outline: 2px solid white; outline-offset: 1px; }
+
 /* Mainland actions and focus use orange. Lagoon teal marks a selection, leaving green for live and success states. */
 :root body[data-active-scene="hub"] {
   --ui-highlight: var(--accent);

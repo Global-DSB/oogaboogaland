@@ -1010,7 +1010,7 @@
       // canvases in their own pixel coordinates; a captured drag suppresses its following click.
       // `swipe` lets a drag sideways across the picture, by finger or mouse, turn a page as the chevrons do.
       // A `floating` board also supplies `paused` and `setPaused`, and keeps island input available.
-      let board = null, boardShown = -1, boardDots = -1;
+      let board = null, boardShown = -1, boardDots = -1, boardPage = -1;
       let controlsHidden = saved?.controlsHidden === true;
       let filterTab = "repos", filterShown = -1;
       const filterTabs = [el.boardFilterRepos, el.boardFilterUsers, el.boardFilterTypes];
@@ -1439,6 +1439,10 @@
           el.boardRollup.checked = board.rollup;
           el.boardFilter.dataset.active = String(board.rollup || board.filters.repos !== null || board.filters.users !== null || board.filters.types !== null);
           if (!el.boardFilterMenu.hidden && filterShown !== board.filterVersion) paintFilters();
+        }
+        if (floatingId && (boardDots !== board.count || boardPage !== board.index)) {
+          boardPage = board.index;
+          boardNav.dataset.position = `${boardPage + 1} / ${board.count}`;
         }
         if (boardDots !== board.count) {
           boardDots = board.count;
