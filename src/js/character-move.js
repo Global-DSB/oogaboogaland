@@ -48,7 +48,7 @@
     const paths = files ? Object.keys(assets).filter(path => Object.hasOwn(files, path)) : [];
     const gaps = paths.filter(path => files[path] === false);
     const pinned = paths.includes("legacy/shell.json");
-    const pending = published && "migrationProgress" in data && (!progress || !migration?.named ||
+    const pending = published && "migrationProgress" in data && (progress?.live !== true || !migration?.named ||
       typeof migration.source !== "boolean" || !paths.includes("portrait.png") || !paths.includes("legacy/voxel.js"));
     const uncertain = !problem && !!repository && "migration" in data && (pending || !migration || migration.source === null ||
       paths.some(path => typeof files[path] !== "boolean"));
@@ -183,7 +183,7 @@
       if (found.missing && !found.problem) {
         const details = element("details", "notification-move-hand");
         details.append(element("summary", "", found.upgrade ? "Backup paths after upgrading" : "Missing backup paths"));
-        for (const path of found.missing.split(", ")) details.append(element("p", "", path));
+        for (const path of found.missing.split(", ")) details.append(element("p", "notification-text", path));
         node.append(details);
       }
       if (found.retry) ask.remove();
