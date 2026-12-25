@@ -79,7 +79,7 @@ export const reviewRoom = (text, pilot = false) => {
     return result;
   });
   requireField(vertices <= 40000 && faces <= 30000, "mesh budget");
-  const names = new Set(), passage = [];
+  const names = new Set(), hidden = new Set(), passage = [];
   const draw = (index, at) => {
     requireField(count(index, meshes.length - 1), at + ".geometry");
     triangles += meshes[index].triangles;
@@ -89,6 +89,7 @@ export const reviewRoom = (text, pilot = false) => {
     fields(n, ["name", "place", "position", "rotation", "scale", "geometry", "day", "night", "visible"], "node");
     requireField(id(n.name) && !names.has(n.name), "node name");
     names.add(n.name);
+    if (n.visible === false) hidden.add(n.name);
     if (pilot && n.place === "passage") passage.push(n.name);
     else requireField(n.place === "room", n.name + ".place");
     requireField(vector(n.position, 3, 16) && vector(n.rotation, 3, 8) && vector(n.scale, 3, 16)
@@ -136,7 +137,7 @@ export const reviewRoom = (text, pilot = false) => {
         for (const name of group) {
           requireField(names.has(name) && !targets.has(name), "feed targets");
           if (!pilot) {
-            requireField(!feeding.has(name), "shared feed target");
+            requireField(!feeding.has(name) && hidden.has(name) === (group === a.treats), "feed visibility or shared target");
             feeding.add(name);
           }
           targets.add(name);
