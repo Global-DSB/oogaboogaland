@@ -10,7 +10,7 @@ import { inspectInterior } from "./room-geometry.mjs";
 
 // Run in the detached preview. Share a mesh across all instances and a
 // canvas across all uses of the same picture within this draw.
-const install = (root, data, light, actions, frame, controller) => {
+const install = (root, data, light, frame, controller) => {
   const { createNode, addChild } = BL.scene;
   const vector = ([x, y, z]) => ({ x, y, z });
   const decode = (text, Type) => new Type(Uint8Array.from(atob(text), c => c.charCodeAt(0)).buffer);
@@ -56,7 +56,7 @@ const install = (root, data, light, actions, frame, controller) => {
     addChild(root, node);
   }
   const state = controller(data, nodes, frame.reduced);
-  for (const id of actions) if (!state.use(id, 0, 0)) throw new Error("Unavailable preview action");
+  for (const id of frame.ids) if (!state.use(id, 0, 0)) throw new Error("Unavailable preview action");
   state.sample(frame.time);
   if (state.seat) {
     const cave = BL.models.caveman(BL.characters.traitsFor("obl:room-preview", "Room preview", true));
@@ -72,6 +72,42 @@ const install = (root, data, light, actions, frame, controller) => {
     BL.roomPlacement.position({ bed }, "bed", BL.roomPlacement.home.bed);
     addChild(root, bed);
   }
+  return state.sample;
+};
+
+// Record only this detached WebGL canvas. No device capture, audio or
+// player media. Keep the clip short even for a slow software renderer.
+const record = async (canvas, sample, render) => {
+  const stream = canvas.captureStream(24);
+  let recorder;
+  try {
+    recorder = new MediaRecorder(stream, { mimeType: "video/webm;codecs=vp8", videoBitsPerSecond: 2000000 });
+    const chunks = [];
+    recorder.ondataavailable = e => chunks.push(e.data);
+    const ended = new Promise(resolve => { recorder.onstop = resolve; });
+    recorder.start();
+    const start = performance.now();
+    let elapsed = 0;
+    while (elapsed < 3) {
+      await new Promise(requestAnimationFrame);
+      elapsed = (performance.now() - start) / 1000;
+      sample(elapsed);
+      if (!render()) throw new Error("Lost the preview renderer");
+    }
+    recorder.stop();
+    await ended;
+    const blob = new Blob(chunks, { type: "video/webm" });
+    if (!blob.size || blob.size > 8 * 1024 * 1024) throw new Error("Invalid preview clip size");
+    return await new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result);
+      reader.onerror = () => reject(reader.error);
+      reader.readAsDataURL(blob);
+    });
+  } finally {
+    if (recorder?.state === "recording") recorder.stop();
+    for (const track of stream.getTracks()) track.stop();
+  }
 };
 
 const destination = key => {
@@ -83,10 +119,10 @@ const destination = key => {
 };
 
 const args = process.argv.slice(2);
-const pilot = args[0] === "--pilot", reduced = args[0] === "--reduced-motion";
-if (pilot || reduced) args.shift();
+const pilot = args[0] === "--pilot", reduced = args[0] === "--reduced-motion", animate = args[0] === "--animate";
+if (pilot || reduced || animate) args.shift();
 const [key, file, out] = args;
-if (args.length !== 3 || !bedroomFrame(key)) throw new Error("Expected [--pilot | --reduced-motion] <eligible-door> <room-data.json> <new-dir>");
+if (args.length !== 3 || !bedroomFrame(key)) throw new Error("Expected [--pilot | --reduced-motion | --animate] <eligible-door> <room-data.json> <new-dir>");
 const text = readRoomFile(file);
 await withRoomPage(async page => {
   const room = await page.evaluate(`(${destination})(${JSON.stringify(key)})`);
@@ -112,11 +148,13 @@ await withRoomPage(async page => {
   if (feeds.length) add("feed", feeds, 1);
   if (data.motions?.length && !reduced) add("motion", [], data.motions[0].period / 4);
   for (const seat of seats) add("seat-" + seat, [seat]);
+  if (animate) add("actions", [...turns, ...feeds, ...seats.slice(0, 1)]);
   for (const frame of frames) {
+    const video = frame.name === "actions";
     const light = frame.name === "night" ? "night" : "day";
-    const hook = `root => (${install})(root, JSON.parse(${JSON.stringify(text)}), "${light}", ${JSON.stringify(frame.ids)}, ${JSON.stringify(frame)}, ${roomActions})`;
-    const png = await page.evaluate(`(${draw})("preview", ${layout}, ${hook})`);
-    if (!png?.startsWith("data:image/png;base64,") || page.logs.length) throw new Error("Interior preview failed");
-    writeFileSync(join(out, frame.name + ".png"), Buffer.from(png.split(",")[1], "base64"), { flag: "wx" });
+    const hook = `root => (${install})(root, JSON.parse(${JSON.stringify(text)}), "${light}", ${JSON.stringify(frame)}, ${roomActions})`;
+    const image = await page.evaluate(`(${draw})("preview", ${layout}, ${hook}, ${video ? record : "null"})`);
+    if (!image?.startsWith(video ? "data:video/webm;base64," : "data:image/png;base64,") || page.logs.length) throw new Error("Interior preview failed");
+    writeFileSync(join(out, frame.name + (video ? ".webm" : ".png")), Buffer.from(image.split(",")[1], "base64"), { flag: "wx" });
   }
 });
