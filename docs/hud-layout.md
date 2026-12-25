@@ -131,7 +131,7 @@ The chalkboard keeps its wooden frame, tool ledge and lettering. The donation sc
 portraits keep their own artwork.
 
 On small screens the chalkboard reserves room for tools before fitting its 8 by 5 canvas. In phone landscape
-the tools sit beside it. The controller editor scrolls between its header and footer. Selecting a map destination
+the tools sit beside it. The controller editor scrolls between its header and footer. On narrow portrait screens, Button mapping keeps the diagram and layout picker while Feel & vibration gives the settings the full column. Selecting a map destination
 expands the phone sheet to leave room for its settings. In short landscape windows the list sits beside the map
 with the switches below the map.
 
