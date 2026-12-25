@@ -17,6 +17,9 @@ const list = (items, max, at) => {
   return items;
 };
 const id = s => typeof s === "string" && /^[a-z][a-z0-9-]{0,39}$/.test(s);
+const plainText = (s, length) => typeof s === "string" && s.trim() && s.length <= length
+  && !/[\x00-\x1f\x7f-\x9f\u2028\u2029\u202a-\u202e\u2066-\u2069]/.test(s);
+const anchor = a => vector(a, 3, 4.5) && Math.abs(a[0]) <= 3.75 && a[1] >= 0 && a[1] <= 4.25;
 const array = (encoded, Type, at) => {
   requireField(typeof encoded === "string", at);
   const bytes = Buffer.from(encoded, "base64");
@@ -55,7 +58,7 @@ export const reviewRoom = (text, pilot = false) => {
   const keys = ["name", "frame", "geometries", "pictures", "nodes", "bed", "interactions"];
   fields(data, keys.concat(pilot ? ["draft", "suggested", "stand"] : ["format"]), "document");
   requireField(pilot ? data.draft === 0 : data.format === "obl-interior-1", "version");
-  requireField(typeof data.name === "string" && data.name.trim() && data.name.length <= 64 && !/[\x00-\x1f\x7f]/.test(data.name), "name");
+  requireField(plainText(data.name, 64), "name");
   const frame = data.frame;
   fields(frame, pilot ? ["width", "depth", "height", "passage"] : ["width", "depth", "height"], "frame");
   requireField(frame.width === 7.5 && frame.depth === 9 && frame.height === 4.25, "frame");
@@ -113,13 +116,19 @@ export const reviewRoom = (text, pilot = false) => {
     const extra = a?.kind === "seat" ? ["yaw"] : a?.kind === "turn" ? ["node", "yaw"]
       : ["reach", "label", "hint", "eaters", "treats", "seenBy"];
     fields(a, base.concat(extra), "interaction");
-    requireField(id(a.id) && !ids.has(a.id) && vector(a.at, 3, 16), "interaction anchor");
+    requireField(id(a.id) && !ids.has(a.id) && anchor(a.at), "interaction anchor");
     ids.add(a.id);
     if (a.kind === "feed") {
       requireField(a.seenBy === "self" && range(a.reach, 0.1, 2) && a.label === "FEED"
-        && typeof a.hint === "string" && a.hint.length <= 80, "feed");
-      for (const group of [a.eaters, a.treats])
-        requireField(list(group, 16, "feed targets").length && group.every(name => names.has(name)), "feed targets");
+        && plainText(a.hint, 80), "feed");
+      const targets = new Set();
+      for (const group of [a.eaters, a.treats]) {
+        requireField(list(group, 16, "feed targets").length, "feed targets");
+        for (const name of group) {
+          requireField(names.has(name) && !targets.has(name), "feed targets");
+          targets.add(name);
+        }
+      }
     } else {
       requireField((a.kind === "seat" || (a.kind === "turn" && names.has(a.node)))
         && range(a.yaw, -Math.PI, Math.PI), "interaction");
@@ -134,5 +143,6 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   if (args.length !== (pilot ? 2 : 1)) throw new Error("Expected [--pilot] <room-data.json>");
   const stat = lstatSync(args.at(-1));
   requireField(stat.isFile() && stat.size <= LIMIT, "file");
-  console.log(JSON.stringify(reviewRoom(readFileSync(args.at(-1), "utf8"), pilot), null, 2));
+  const text = new TextDecoder("utf-8", { fatal: true }).decode(readFileSync(args.at(-1)));
+  console.log(JSON.stringify(reviewRoom(text, pilot), null, 2));
 }
