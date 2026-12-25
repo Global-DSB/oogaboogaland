@@ -18422,7 +18422,7 @@ dialog.poker-chips > p:empty { display:none; }
   padding: 0; border: 0; background: none; text-shadow: none; font: 500 13px/1.45 var(--ui-font);
 }
 :root body[data-active-scene="hub"] #recipe-text {
-  background: var(--ui-face); border: 1px solid var(--ui-edge); border-radius: var(--ui-r-in);
+  background: var(--ui-face); border: 0; border-radius: var(--ui-r-in);
   color: var(--ui-text); font: 400 14px/1.5 var(--ui-font);
 }
 :root body[data-active-scene="hub"] .microphone-dialog :is(label, [role="status"]) { font-size: 13px; }
@@ -18965,7 +18965,38 @@ body.game-mode .notification-pops, body[data-active-scene="studio"] .notificatio
 :root body .slab { border-width: 1px; border-radius: var(--ui-r-btn); }
 :root body :is(.notifications, .menu-panel) { border-width: 1px; border-radius: var(--ui-r); box-shadow: 0 14px 40px #0009; font-family: var(--ui-font); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); }
 
-/* The menu: under its button, one column of rows, the account and the way out at its foot. */
+/* The title and sliders already explain Sound. Keep the list and footer on one surface. */
+:is(#sound-mixer, #notifications, #still-there) .slab { background: none; border: 0; box-shadow: none; }
+:is(#sound-mixer, #notifications) :is(.sound-mixer-reset, .notifications-clear) {
+  min-height: 44px; padding-inline: 10px; border: 0; background: none; box-shadow: none;
+  color: var(--ui-on-text); font: 650 13px var(--ui-font); text-transform: none;
+}
+:is(#sound-mixer, #notifications) :is(.sound-mixer-reset, .notifications-clear):enabled:hover { background: var(--ui-face-hover); }
+:is(#sound-mixer, #notifications) :is(.sound-mixer-foot, .notifications-foot) p {
+  font: 12px/1.4 var(--ui-font); color: var(--ui-muted); white-space: normal; filter: none;
+}
+#sound-mixer .sound-mixer-row { min-height: 44px; }
+#sound-mixer .sound-mixer-row label { font-size: 13px; white-space: normal; }
+#notifications .notification-island .notification-link, .notification-pop.notification-island .notification-link {
+  min-height: 44px; box-sizing: border-box; align-items: center; font: 600 13px/1.4 var(--ui-font);
+}
+#notification-pops .notification-island .notification-pop-close { inset: 50% 4px auto auto; transform: translateY(-50%); width: 44px; height: 44px; }
+#notification-pops .notification-island .notification-link { margin-right: 44px; padding-right: 6px; }
+#notifications .notification-mark, .notification-pop .notification-mark { width: 18px; }
+#notifications .notification-when { font: 12px/1.3 var(--ui-font); font-variant-numeric: tabular-nums; }
+#notifications .notifications-here { font-size: 11px; }
+#recipe .recipe-actions button { min-height: 44px; }
+#equipment-update div { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+#equipment-update button { min-width: 0; overflow-wrap: anywhere; }
+#still-there p { font-size: 14px; }
+#game-menu, #sound-mixer, #notifications {
+  --ui-close-size: 44px; --ui-close-pad: 8px; --ui-close-border: 0px;
+}
+:is(#game-menu, #sound-mixer, #notifications) :is(.game-menu-close, .sound-mixer-close, .notifications-close):not(:hover, :focus-visible, .virtual-hover) {
+  --close-face: transparent;
+}
+
+/* The menu: shortcuts above the panel list, the account and the way out at its foot. */
 .game-menu { display: none; }
 :root body .game-menu {
   position: fixed;
@@ -19010,6 +19041,13 @@ body.game-mode .notification-pops, body[data-active-scene="studio"] .notificatio
 .game-menu-list { display: grid; gap: 4px; padding: 4px; border-radius: var(--ui-r-btn); background: #ffffff08; }
 .game-menu-list > button { display: grid; grid-template-columns: 22px minmax(0, 1fr); column-gap: 12px; align-items: center; min-height: 52px; padding: 6px 10px; border: 0; border-radius: var(--ui-r-in); background: none; color: var(--ui-text); text-align: left; font: inherit; cursor: pointer; }
 .game-menu-list > button[hidden] { display: none; }
+.game-menu-shortcuts, .game-menu-panels { flex: none; padding: 0; gap: 0; border-radius: 0; background: none; }
+.game-menu-shortcuts { grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); border-bottom: 1px solid var(--ui-edge); padding-bottom: 8px; }
+.game-menu-shortcuts > button { grid-template-columns: minmax(0, 1fr); justify-items: center; gap: 4px; padding: 6px 2px; }
+.game-menu-shortcuts > button > small { display: none; }
+.game-menu-list.game-menu-shortcuts > button > svg { grid-row: 1; color: var(--ui-gold-bright); width: 18px; height: 18px; }
+.game-menu-list.game-menu-shortcuts > button > span { font-size: 12px; }
+.game-menu-panels > button + button { border-top: 1px solid var(--ui-edge); border-radius: 0; }
 .game-menu-list > button > svg { grid-row: 1 / 3; width: 22px; height: 22px; color: var(--ui-muted); }
 .game-menu-list > button > span { font-weight: 700; font-size: 14px; }
 .game-menu-list > button > small { font-size: 11.5px; color: var(--ui-muted); }
@@ -19028,18 +19066,19 @@ body.game-mode .notification-pops, body[data-active-scene="studio"] .notificatio
 .game-menu-panel > .tab-count { grid-column: 3; grid-row: 1 / 3; margin: 0; padding: 0 5px; min-width: 18px; border-radius: var(--ui-r-pill); background: #e5484d; color: #fff; font: 700 11px/18px var(--ui-font); text-align: center; }
 .game-menu-panel > .tab-count[hidden] { display: none; }
 .game-menu-list > button.game-menu-panel[data-open="true"] { background: var(--ui-on-face); box-shadow: var(--ui-on-ring); }
-.game-menu-list > button.game-menu-panel:disabled { opacity: 0.4; cursor: default; background: none; }
+.game-menu-list > button.game-menu-panel:disabled { color: var(--ui-muted); cursor: default; background: none; }
 .game-menu-here > button { grid-template-columns: minmax(0, 1fr); min-height: 44px; font-weight: 700; font-size: 14px; }
 .game-menu-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; }
 .game-menu-pair > button { min-height: 44px; padding: 6px 10px; border: 0; border-radius: var(--ui-r-in); background: none; color: var(--ui-text); font: 700 14px var(--ui-font); text-align: center; cursor: pointer; }
 .game-menu-pair > button:hover { background: var(--ui-face-hover); }
 .game-menu-here button[aria-pressed="true"] { color: var(--ui-on-text); background: var(--ui-on-face); box-shadow: var(--ui-on-ring); }
-.game-menu-account { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--ui-edge); border-radius: var(--ui-r-btn); }
+.game-menu-account { display: flex; align-items: center; gap: 10px; padding: 10px 2px 0; border-top: 1px solid var(--ui-edge); }
 .game-menu-account[hidden] { display: none; }
 .game-menu-account p { flex: 1; min-width: 0; margin: 0; display: grid; }
 .game-menu-account small { font-size: 11px; color: var(--ui-muted); }
 .game-menu-account b { font-size: 13px; overflow-wrap: anywhere; }
-.game-menu-account button, .game-menu-leave { min-height: 40px; padding: 6px 12px; border: 1px solid var(--ui-face-edge); border-radius: var(--ui-r-btn); background: var(--ui-face); color: var(--ui-text); font: 700 12px var(--ui-font); white-space: nowrap; cursor: pointer; }
+.game-menu-account button, .game-menu-leave { min-height: 44px; padding: 6px 12px; border: 1px solid var(--ui-face-edge); border-radius: var(--ui-r-btn); background: var(--ui-face); color: var(--ui-text); font: 700 12px var(--ui-font); white-space: nowrap; cursor: pointer; }
+.game-menu-account button[data-primary="false"]:enabled:not(:hover) { color: #ffb4a6; background: none; border-color: transparent; }
 .game-menu-account button:hover, .game-menu-leave:hover { background: var(--ui-face-hover); border-color: #ffffff4d; }
 .game-menu-account button:disabled { opacity: 0.45; cursor: default; background: var(--ui-face); border-color: var(--ui-face-edge); }
 .game-menu-account button[data-primary="true"] { color: var(--ui-gold-ink); background: linear-gradient(120deg, var(--ui-gold-bright), var(--ui-gold)); border-color: var(--ui-gold-bright); }
