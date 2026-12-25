@@ -2,7 +2,7 @@
 
 The character studio uses the shared rail even on old links. Its picker sits beside Menu, so the
 equipment row wraps around both. Menu offers Sound, Controls and Return to pad, plus account
-actions when the studio is served with sign-in. The pose buttons scroll down the left when the screen is short.
+actions when the studio is served with sign-in. Pose, Test scene, Camera & play and Appearance scroll on the left. Narrow screens open just Pose by default.
 
 The game, the studio and browser regression checks use the same layout.
 
