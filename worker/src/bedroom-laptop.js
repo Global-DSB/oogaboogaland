@@ -3,8 +3,9 @@
 import { visibleRevisions } from "./appearance-revisions.js";
 import { editing } from "./bedroom-layouts.js";
 import { insideBedroom } from "./main-room.js";
+import { relayScreenFrame } from "./screen-share.js";
+export { VIDEO, AUDIO } from "./screen-share.js";
 
-export const VIDEO = 0x31564c42, AUDIO = 0x31414c42;
 export const parseLaptop = msg => {
   const { op, key, id, start } = msg;
   if (typeof key !== "string" || !key.length || key.length > 48) return null;
@@ -74,6 +75,14 @@ const audience = (room, p, r, audio) => {
   if (p.bedroom === r) return along >= r.door && along <= r.radius - 4.5 ? 1 : 0;
   if (along > r.door || !(r.audible & 1)) return 0;
   return Math.hypot(r.door - along, across) < 8 ? 1 : 0;
+};
+
+// Recheck live admission even between audience updates.
+const receives = (room, q, source, audio, now) => {
+  const required = audio ? 1 : 2;
+  return q !== source.host && q.laptopSource === source && q.watchUntil >= now &&
+    q.watchKey === source.gate.key && q.laptopLevel >= required &&
+    audience(room, q, source.gate, audio) >= required;
 };
 
 export class BedroomLaptop {
@@ -183,19 +192,7 @@ export class BedroomLaptop {
     const s = this.source, room = this.room, now = Date.now();
     if (!s || s.host !== p || s.msg.op !== "tab" || s.gate !== room.bedrooms.rooms.get(s.gate.key) ||
         !owns(room, p, s.gate) || p.watchUntil < now) return;
-    const audio = magic === AUDIO;
-    if (audio) {
-      if (!s.msg.audio || data.byteLength !== 16388 || now < this.nextSound) return;
-      this.nextSound = now + 42;
-    } else {
-      if (data.byteLength < 24 || data.byteLength > 49152 || now < this.nextPicture) return;
-      this.nextPicture = now + 80;
-    }
-    for (const q of room.players.values()) {
-      if (q === p || q.laptopSource !== s || q.watchUntil < now || q.watchKey !== s.gate.key) continue;
-      const required = audio ? 1 : 2;
-      if (q.laptopLevel >= required && audience(room, q, s.gate, audio) >= required) room.send(q.ws, data);
-    }
+    relayScreenFrame(room, this, s, data, magic, now, receives);
   }
 
   leave(p) {

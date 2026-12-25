@@ -4,6 +4,24 @@
   "use strict";
   const BL = window.BL;
   let send = null, visit = null;
+  // The laptop, wall speakers and two openings are specific to this room.
+  // Resolve their fixed positions once, even when the listener is in the hall.
+  const roomSound = site => {
+    const { room, group } = site, { projector } = group, { origin } = BL.screenShare;
+    const s = Math.sin(room.angle), c = Math.cos(room.angle);
+    const opening = d => ({ x: d * s, z: -d * c, reach: 8 });
+    const back = Math.hypot(room.back.x, room.back.z);
+    const pane = opening(back), door = opening(Math.hypot(room.entrance.x, room.entrance.z) + .37);
+    return {
+      point: origin(group.laptop, group),
+      left: projector && origin(projector.left, group),
+      right: projector && origin(projector.right, group),
+      stereo: () => projector?.on,
+      transmission: (point, ear) => site.gates ? BL.mainRoom.transmission?.(point, ear) ?? 0 : 0,
+      opening: ear => site.gates.contains(ear) ? null : ear.x * s - ear.z * c >= back ? pane : door,
+      notice: "Audio follows open doors and windows."
+    };
+  };
   const mount = (site, showMedia) => {
     const stage = document.getElementById("stage"), screen = site.group.laptop;
     const surface = screen.geometry.imageSurface, canvas = surface.canvas, projector = site.group.projector;
@@ -120,7 +138,7 @@
       const token = ++picking;
       note("Choose a tab, window or screen. Include audio if offered.");
       try {
-        const selected = await BL.bedroomTab.select();
+        const selected = await BL.screenShare.select();
         if (disposed || !owner || token !== picking || media) {
           for (const track of selected.getTracks()) track.stop();
           return;
@@ -230,7 +248,8 @@
         if (media?.op === "tab") {
           clearTimeout(closeTimer);
           if (owner && !stream) { stop(); return; }
-          tab = BL.bedroomTab.create(site, surface, stream, send, stop, note, watch, ear, audience);
+          tab = BL.screenShare.create({ surface, stream, send, stop, status: note, watch, ear, audience,
+            sound: roomSound(site), preview: BL.bedroomInteriors.preview });
           if (tab.crop) {
             fill = tab.browser;
             zoom.input.value = 100;

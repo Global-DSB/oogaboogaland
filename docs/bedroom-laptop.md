@@ -10,7 +10,7 @@ The relay carries up to four video viewers plus four audio-only listeners in pro
 
 Use the integrated Personal Bedrooms build (#1778, #1781, #1780, #1779 and #1783), including bedroom migrations 0048–0053. Live controls use the island’s bedroom admission service from #1781.
 
-1. Stage the local site with `BEDROOM_LAPTOP_OWNER=95375789 npm run build:site`. This adds the same-origin audio worklet and the privacy-enhanced YouTube frame permission to that site only.
+1. Stage the local site with `BEDROOM_LAPTOP_OWNER=95375789 npm run build:site`. Worker builds include the same-origin audio worklet. This option also permits the YouTube frame on the local site.
 2. Use the local Worker with `ENVIRONMENT=local`, a loopback HTTP `SITE_ORIGIN`, character repositories, bedroom access, privacy, interiors and editor enabled. Set `BEDROOM_LAPTOP_OWNER` to the same numeric GitHub ID on the Worker. The example selects w-s-bitcoin.
 3. Publish the ordinary `writing-desk` preset in the owner's verified room. The [HQ 2 example](https://github.com/w-s-bitcoin/ooga/blob/46317a1/main-room/room.json) uses cedar and amber. No custom script, link or account identifier belongs in the layout.
 4. Sign in and enter the room. Open **Room controls** and use **Laptop** to paste a YouTube URL or choose **Share screen**. Stop the current source before switching. The editor shows the idle laptop and moves it with the worktop.
