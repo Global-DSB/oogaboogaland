@@ -38,7 +38,7 @@ const archivedFaces = (page, rows) => {
   return page.evaluate(`(${tiles})("${png}",${JSON.stringify(chatFaces())},${JSON.stringify(handles)})`);
 };
 
-const preview = async (handle, text, digest) => {
+const preview = async (handle, text, digest, reference) => {
   const { crew, characterEquipment, characterWardrobe, characters } = window.BL;
   // Keep the small contact sheet separate from the pixel and transform
   // comparisons. The Chat-size portrait also goes in the owner's local files.
@@ -58,6 +58,10 @@ const preview = async (handle, text, digest) => {
     cave.baseY = cave.hip;
     cave.bodyHeight = crew.bodyHeightOf(cave.template);
     const views = { chatPortrait: chat.toDataURL() };
+    if (reference) {
+      for (const key of ["hip", "headOffset", "elbow", "back", "armScale", "fist", "clubRest", "clubCarry"])
+        views["rig " + key] = JSON.stringify(cave.template[key]);
+    }
     const pose = [];
     const visit = node => {
       pose.push(node.position, node.rotation, node.scale, node.quaternion, node.visible);
@@ -178,13 +182,21 @@ const preview = async (handle, text, digest) => {
     return views;
   };
   const prior = characters.get(handle).digest || null;
-  const before = capture(0), fetch = window.fetch;
+  const fetch = window.fetch;
   try {
     // Return the JSON representation at the normal download boundary. The
     // loader still checks ownership and content and applies its visual rules.
-    window.fetch = async (url, options) => String(url).endsWith("/" + digest)
-      ? new Response(text, { headers: { "Content-Type": "application/json" } }) : fetch(url, options);
-    if (prior === digest) {
+    window.fetch = async (url, options) => {
+      const body = String(url).endsWith("/" + digest) ? text
+        : reference && String(url).endsWith("/" + reference.digest) ? reference.text : null;
+      return body ? new Response(body, { headers: { "Content-Type": "application/json" } }) : fetch(url, options);
+    };
+    if (reference) {
+      await BL.characterLive.want(handle, reference.digest);
+      if (characters.get(handle).digest !== reference.digest) throw new Error("Could not load the reference bake");
+    }
+    const before = capture(0);
+    if (characters.get(handle).digest === digest) {
       // An offline copy is already on screen. Exercise withdrawal and
       // restoration instead of comparing that same instance with itself.
       await BL.characterLive.want(handle, null);
@@ -208,7 +220,7 @@ const preview = async (handle, text, digest) => {
 
 // A fresh bake rather than the source stamp establishes which bytes were
 // compared. Keep the same page for a batch, releasing each body in turn.
-export const compareCast = async (rows, report, exact = true) => {
+const withPreview = async compare => {
   const page = await launch({ w: 800, h: 640 });
   try {
     const url = new URL("../oogaboogaland.html", import.meta.url);
@@ -226,42 +238,55 @@ export const compareCast = async (rows, report, exact = true) => {
     const legacy = await page.evaluate("BL.characterLegacy && JSON.stringify([...BL.characterLegacy])");
     if (legacy !== JSON.stringify(Object.entries(fallbackPins.legacy)))
       throw new Error("Stale legacy fittings. Run npm run build before comparing");
-    const portraits = await archivedFaces(page, rows);
-    for (const { handle, github_login: login, source, personal, offline } of rows) {
-      const name = JSON.stringify(handle);
-      const baked = await page.evaluate(`!!BL.characters.get(${name})?.baked`);
-      if (baked && !offline) {
-        report(handle, null);
-        continue;
-      }
-      const { text, hats, fixedMask } = offline ? { text: offline }
-        : JSON.parse(await page.evaluate(`(${bakeIn})(${name},${exact === true})`));
-      const checked = checkCharacter(text, handle, login || handle);
-      // The archived body can have a different authoring source from its
-      // legacy voxel fallback. Check that fallback against the page too.
-      const stamp = offline ? await page.evaluate(`BL.characters.get(${name}).source`) : JSON.parse(checked.text).made?.source;
-      if (stamp !== source)
-        throw new Error(handle + " has changed. Run npm run build before comparing");
-      if (offline && (!baked || await page.evaluate(`BL.characters.get(${name}).digest`) !== await digestOf(checked.text)))
-        throw new Error(handle + " offline copy differs from the build");
-      if (!offline && !hats && !fixedMask) {
-        report(handle, ["no shared hat fits"]);
-        continue;
-      }
-      const compare = async body => {
-        const digest = await digestOf(body);
-        const result = await page.evaluate(`(${preview})(${name},${JSON.stringify(body)},"${digest}")`);
-        return { ...result, digest };
-      };
-      const result = await compare(checked.text);
-      result.archived = Object.hasOwn(portraits, handle) ? portraits[handle] : null;
-      // A second, independent pass against the cast after withdrawing the
-      // candidate. The owner's version can never become the export input.
-      const existing = personal && (personal === checked.text ? result : await compare(personal));
-      report(handle, result.differences, checked.text, result, existing);
-    }
+    return await compare(page);
   } finally {
     page.close();
     await dispose();
   }
 };
+
+// Both sides go through the same live loader and equipment checks. No
+// authoring script or checkout is ever imported into the preview page.
+export const compareBakes = async (handle, reference, candidate) => withPreview(async page => {
+  const args = [handle, candidate.text, candidate.digest, reference].map(value => JSON.stringify(value));
+  const result = await page.evaluate(`(${preview})(${args.join(",")})`);
+  if (page.logs.length) throw new Error("Unexpected console output during comparison");
+  return result;
+});
+
+export const compareCast = async (rows, report, exact = true) => withPreview(async page => {
+  const portraits = await archivedFaces(page, rows);
+  for (const { handle, github_login: login, source, personal, offline } of rows) {
+    const name = JSON.stringify(handle);
+    const baked = await page.evaluate(`!!BL.characters.get(${name})?.baked`);
+    if (baked && !offline) {
+      report(handle, null);
+      continue;
+    }
+    const { text, hats, fixedMask } = offline ? { text: offline }
+      : JSON.parse(await page.evaluate(`(${bakeIn})(${name},${exact === true})`));
+    const checked = checkCharacter(text, handle, login || handle);
+    // The archived body can have a different authoring source from its
+    // legacy voxel fallback. Check that fallback against the page too.
+    const stamp = offline ? await page.evaluate(`BL.characters.get(${name}).source`) : JSON.parse(checked.text).made?.source;
+    if (stamp !== source)
+      throw new Error(handle + " has changed. Run npm run build before comparing");
+    if (offline && (!baked || await page.evaluate(`BL.characters.get(${name}).digest`) !== await digestOf(checked.text)))
+      throw new Error(handle + " offline copy differs from the build");
+    if (!offline && !hats && !fixedMask) {
+      report(handle, ["no shared hat fits"]);
+      continue;
+    }
+    const compare = async body => {
+      const digest = await digestOf(body);
+      const result = await page.evaluate(`(${preview})(${name},${JSON.stringify(body)},"${digest}")`);
+      return { ...result, digest };
+    };
+    const result = await compare(checked.text);
+    result.archived = Object.hasOwn(portraits, handle) ? portraits[handle] : null;
+    // A second, independent pass against the cast after withdrawing the
+    // candidate. The owner's version can never become the export input.
+    const existing = personal && (personal === checked.text ? result : await compare(personal));
+    report(handle, result.differences, checked.text, result, existing);
+  }
+});
