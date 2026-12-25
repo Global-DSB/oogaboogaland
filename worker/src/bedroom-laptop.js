@@ -165,19 +165,22 @@ export class BedroomLaptop {
         audience(room, q, r, source.msg.audio) : 0;
       // Keep separate places for the common area so listeners never displace
       // viewers. An idle projector doesn't relay pictures or audio.
-      if (media?.op === "tab" && room.env.ENVIRONMENT === "production" &&
-          (level === 2 && viewers >= 4 || level === 1 && listeners >= 4)) level = 0;
+      const limited = media?.op === "tab" && room.env.ENVIRONMENT === "production";
+      const waiting = limited && level === 2 && viewers >= 4;
+      if (waiting || limited && level === 1 && listeners >= 4) level = 0;
       if (level === 2) viewers++;
       if (level === 1) listeners++;
       const owner = !!owns(room, q, r);
       const projecting = !!(level && source.projecting);
-      if (reply === q || q.laptopProjecting !== projecting || q.laptopLevel !== level || q.laptopOwner !== owner || q.laptopSource !== (level ? source : null)) {
+      if (reply === q || q.laptopWaiting !== waiting || q.laptopProjecting !== projecting ||
+          q.laptopLevel !== level || q.laptopOwner !== owner || q.laptopSource !== (level ? source : null)) {
+        q.laptopWaiting = waiting;
         q.laptopProjecting = projecting;
         q.laptopLevel = level;
         q.laptopSource = level ? source : null;
         q.laptopOwner = owner;
         if (!q.held) room.send(q.ws, { t: "laptop", key: q.watchKey, owner, level, projecting,
-          ...(level ? { at: source.at, media } : {}) });
+          ...(level ? { at: source.at, media } : waiting ? { waiting } : {}) });
       }
       if (q.watchUntil < now) q.watchKey = null;
     }

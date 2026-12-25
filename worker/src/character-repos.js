@@ -1157,8 +1157,12 @@ const roomList = async (env, ctx, revisions) => {
     else if (vacant?.id === row.id) entry.daysAway = vacant.days;
     if (builds) {
       entry.portable = true;
-      if (mediaDesk(env, row.id, entry.key, entry.layout) && !entry.expiresAt &&
-          !entry.daysAway && !shown.revoked) entry.laptop = true;
+      if (mediaDesk(env, row.id, entry.key, entry.layout) && !entry.expiresAt && !entry.daysAway && !shown.revoked) {
+        // The legacy laptop flag also supplies a furniture default to the
+        // editor. Older pages must not start a production capture with it.
+        if (env.ENVIRONMENT === "local") entry.laptop = true;
+        else entry.screenShare = true;
+      }
       if (entry.layout && !entry.layout.palette && !shown.revoked && !entry.expiresAt && !entry.daysAway) {
         if (den && row.id === DEN_OWNER) entry.builtIn = "den";
         else if (builds.has(row.id)) entry.builtIn = builds.get(row.id);

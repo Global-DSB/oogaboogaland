@@ -20,10 +20,12 @@ test("rule: only the approved HQ 2 study can host in production, with separate p
   await DB.batch(publishRoom(DB, id, 101, layout));
   await DB.batch(publishRoom(DB, 2, 102, { ...layout, room: "HQ-22" }));
   assert.ok(laptopEnabled(env));
-  assert.deepEqual((await list(env)).filter(row => row.laptop).map(row => row.key), [key]);
+  const rooms = await list(env);
+  assert.deepEqual(rooms.filter(row => row.screenShare).map(row => row.key), [key]);
+  assert.ok(rooms.every(row => !row.laptop), "the local editor default must never follow a production grant");
   for (const config of [{ ...env, ENVIRONMENT: "staging" }, { ...env, BEDROOM_HQ2_MEDIA: "0" }]) {
     assert.equal(laptopEnabled(config), false);
-    assert.ok((await list(config)).every(row => !row.laptop));
+    assert.ok((await list(config)).every(row => !row.laptop && !row.screenShare));
   }
   const f = bedroomFrame(key), gate = { ...f, key, owner: id, door: 22, audible: 1 };
   const players = new Map(), sent = [];
@@ -47,6 +49,8 @@ test("rule: only the approved HQ 2 study can host in production, with separate p
   await laptop.command(owner, { op: "tab", key, audio: true });
   assert.equal(laptop.source.viewers, 4);
   assert.equal(laptop.source.listeners, 4);
+  assert.deepEqual(sent.filter(s => s.msg.waiting).map(s => s.ws), [14]);
+  assert.equal(sent.find(s => s.msg.waiting).msg.media, undefined);
   const sound = new ArrayBuffer(16388), picture = new ArrayBuffer(128);
   sent.length = 0;
   laptop.frame(owner, picture, VIDEO);
@@ -61,16 +65,17 @@ test("rule: only the approved HQ 2 study can host in production, with separate p
   assert.deepEqual(sent.map(s => s.ws), [11, 12, 13]);
   laptop.sync();
   assert.equal(players.get(14).laptopLevel, 2);
+  assert.equal(players.get(14).laptopWaiting, false);
   assert.equal(laptop.source.listeners, 0);
   laptop.stop();
   await DB.batch(publishRoom(DB, id, 101, { ...layout, study: false }));
-  assert.ok((await list(env)).every(row => !row.laptop));
+  assert.ok((await list(env)).every(row => !row.laptop && !row.screenShare));
   owner.laptopStartAt = 0;
   await laptop.command(owner, { op: "tab", key, audio: true });
   assert.equal(laptop.source, null);
   DB.raw.exec("UPDATE main_room_claims SET room_key='HQ-23' WHERE repo_id=101");
   await DB.batch(publishRoom(DB, id, 101, { ...layout, room: "HQ-23" }));
-  assert.ok((await list(env)).every(row => !row.laptop));
+  assert.ok((await list(env)).every(row => !row.laptop && !row.screenShare));
 });
 
 test("contract: a guest cannot publish and each opening carries only nearby audio on its side", async t => {

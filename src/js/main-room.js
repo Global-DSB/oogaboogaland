@@ -35,6 +35,7 @@
       faces: [{ i: [0, 1, 2, 3], color: [255, 255, 255], emissive: 0.36 }],
       imageSurface: { canvas, version: 1, rect: [-x, -y, w, h], background: null, tessellated: false, smooth: true } };
   };
+  const connectedDesk = row => row.screenShare || row.laptop;
   const dress = (room, row, pieces = null, camera, size, interiors) => {
     const interactive = interiors || row.privatePreview;
     const l = row.layout, [dark, wood, cloth, trim] = palettes[l.palette];
@@ -115,7 +116,7 @@
         if (simple) {
           group.projector = BL.bedroomProjector.build(group.laptop, panel, picture, back);
           // A furnished study displays only the idle desktop, including in the editor.
-          if (!row.laptop) {
+          if (!connectedDesk(row)) {
             group.projector.on = true;
             group.projector.step();
           }
@@ -371,6 +372,10 @@
     let editor = null, editingRoom = null, profileCurrent = null;
     const arrange = (target, profile) => {
       if (editor || !claim?.library || !own || own.key !== claim.library.room || login !== BL.net.state.me?.login) return;
+      if (media && !media.live.hidden) {
+        BL.hud.toast("Stop sharing before editing the room.");
+        return;
+      }
       editingRoom = own.room;
       profileCurrent = profile?.current;
       const user = login, key = own.key;
@@ -495,7 +500,7 @@
           selected = offers[(index + 1) % offers.length].token; render();
         });
         copy();
-      } else if (mine && site.laptop && media && interior && switches && claim.library && !claim.library.conflict) {
+      } else if (mine && connectedDesk(site) && media && interior && switches && claim.library && !claim.library.conflict) {
         message("");
         actions.className = "room-tools";
         tool("Guests", "Manage guests", "M15 20v-2a4 4 0 0 0-4-4H7a4 4 0 0 0-4 4v2M9 4a3.5 3.5 0 1 0 .01 0M16 4a3.5 3.5 0 0 1 0 7M18 14q3 1 3 5", guests.onclick);
@@ -889,7 +894,7 @@
         login = user; ready = !!account; custom = !!account?.custom; backup = account?.backup; own = null;
         for (const [room, site] of seen) {
           // Only the Worker's grant may connect a study to shared media.
-          if (site.laptop && site.group?.laptop) laptop = site;
+          if (connectedDesk(site) && site.group?.laptop) laptop = site;
           const props = site.group?.interiors;
           if (props?.sleepingBag) {
             studies.push(props);
@@ -1054,7 +1059,7 @@
           site.group.visible = viewed(site.room);
           const props = site.group.interiors;
           props?.step(dt, p, feet, site);
-          if (props?.sleepingBag && !site.laptop) {
+          if (props?.sleepingBag && !connectedDesk(site)) {
             const sleeping = props.sleeping();
             BL.bedroomLaptop.fold(site.group.laptop, sleeping, dt);
             site.group.projector.on = !sleeping;

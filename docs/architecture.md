@@ -141,6 +141,9 @@ HQ 2 currently uses these primitives in production.
 ### Bedroom screen sharing
 
 The [HQ 2 study](bedroom-laptop.md) uses the writing desk's transform.
+The room feed uses `screenShare` in production. Only the local pilot uses
+`laptop` as a fallback for saved designs with no explicit study choice.
+Pages from before the release need to reload to see sharing controls.
 The laptop and retractable wall screen share a depth-tested canvas and its
 version counter. In Fill mode the host samples a small local copy of the capture
 on a slow timer to detect stable dark borders. Framing happens before the room relay.

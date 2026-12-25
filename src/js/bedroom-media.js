@@ -55,7 +55,7 @@
     const ear = { x: 0, y: 0, z: 0, fx: 0, fz: 0 };
     const audience = { video: false, audio: false };
     let controls, end, project, seek, stream, tab, youtube, media, at, level, owner = false;
-    let picking = 0, disposed = false, closeTimer, responseAt = Date.now();
+    let picking = 0, disposed = false, waiting = false, closeTimer, responseAt = Date.now();
     const slider = (parent, title, min, max, initial, change) => {
       const row = element(parent, "div");
       row.className = "sound-mixer-row sound-mixer-everything";
@@ -199,7 +199,7 @@
       share.className = "primary";
       share.disabled = !navigator.mediaDevices?.getDisplayMedia;
       element(controls, "small", share.disabled ? "To share, open your room in a desktop browser that supports screen sharing." :
-        "Guests inside can watch. Include tab audio to let people hear through open doors and windows. Check for private notifications.");
+        "Anyone who enters can watch. Nearby players can hear through open doors and windows. Shared audio may include other apps. Hide private notifications.");
       if (/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(location.origin)) localLinks();
       end = button(live, "Stop sharing", stop);
       end.className = "menu-button";
@@ -226,6 +226,8 @@
       if (msg.key !== site.key || disposed) return;
       responseAt = Date.now();
       if (msg.error) { release(); note("The room could not confirm your desk. Try again."); render(); return; }
+      if (msg.waiting && !waiting) BL.hud.toast("The screen share is full. You’ll join when a spot opens.");
+      waiting = !!msg.waiting;
       if (projector) projector.on = !!msg.projecting;
       if (msg.owner !== owner) {
         owner = msg.owner;
