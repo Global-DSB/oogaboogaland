@@ -23728,6 +23728,8 @@ const BANANA_LISTS = `(() => {
   const out = { visible: BL.sheet.visible(panel), donors: __ooga.game.state.donors.length, rows: rows.length,
     names: rows.map(n => n.querySelector(".banana-donor").textContent).sort().join() === __ooga.game.state.donors.map(d => d.handle ? "@" + d.handle : "Anonymous").sort().join(),
     ordered: amounts.every((a, i) => !i || a <= amounts[i - 1]), latest: latest.length, retained: __ooga.game.state.recentDonations.length,
+    donorNote: !!document.getElementById("banana-empty").getClientRects().length,
+    recentNote: !!section.querySelector(".banana-empty").getClientRects().length,
     window: leaders.clientHeight, fifth, sixth, recentWindow: recent.clientHeight, scrolls: leaders.scrollHeight > leaders.clientHeight && recent.scrollHeight > recent.clientHeight,
     fills: note.getBoundingClientRect().top - sectionBottom <= 1 && sectionBottom - recent.getBoundingClientRect().bottom <= 1,
     feedFirst: footed(), lastDonor: rows.length ? reach(leaders, rows) : false, lastTip: latest.length ? reach(recent, latest) : false,
@@ -23741,9 +23743,10 @@ const BANANA_LISTS = `(() => {
 // Five donor rows fill the donors' window exactly and the latest tips' window is never shorter, taking the slab's spare
 // room; both scroll to their last entry, every donor is listed in rank order, and the slab scrolls above Feed the
 // Oogas, which stays whole at the panel's foot without the panel scrolling, the slab's foot reachable over it and never
-// under it. However few entries either list holds, even none, the donors keep the window five donor rows fill and the
-// latest tips one at least as tall.
-const bananaWindowsMatch = (short, full) => short.visible && short.window > 0 && Math.abs(short.window - full.window) <= 0.5 && short.recentWindow >= full.window - 0.5;
+// under it. A list with no rows gives its space to its message.
+const bananaWindowsMatch = (short, full) => short.visible && full.window > 0
+  && (short.rows ? !short.donorNote && Math.abs(short.window - full.window) <= 0.5 : short.donorNote && short.window === 0)
+  && (short.latest ? !short.recentNote && short.recentWindow >= full.window - 0.5 : short.recentNote && short.recentWindow === 0);
 // A signed-in contributor's sheet: the account the sheet reads its tabs from, laid out again through its own resize
 // path, and put back after.
 const BANANA_SIGN_IN = `window.__bananaAccount = BL.net.state.me; BL.net.state.me = { id: 5, login: "footer", display: "Footer" }; window.dispatchEvent(new Event("resize"))`;
@@ -23847,7 +23850,7 @@ const hudVisit = { name: "hub HUD lifetime", why: "regression: scene visits recr
     // The later steps on this page find the panel as it was.
     await b.evaluate('if (BL.sheet.visible(document.getElementById("bananas-panel"))) BL.sheet.closePanel("bananas")');
     if (was) await b.evaluate(`__ooga.hud.selectTab(${JSON.stringify(was)})`);
-    record("HUD lifetime: the Bananas panel lists every donor in rank order inside a five-row window, the latest tips in a window at least as tall that takes the slab's spare room however few either holds, and each scrolls to its last entry",
+    record("HUD lifetime: the Bananas panel lists every donor in rank order inside a five-row window, the latest tips in a window at least as tall that takes the slab's spare room, and each scrolls to its last entry or collapses to its empty message",
       short.rows < 5 && short.rows === short.donors && short.names && bananaWindowsMatch(short, lists) && bananaListsHold(lists) && lists.rows > 10
       && tall.visible && !tall.slabScrolls && tall.fills && Math.abs(tall.window - lists.window) <= 0.5 && tall.recentWindow > tall.window + 100 && bananaFeedFooted(tall), JSON.stringify({ short, lists, tall }));
     record("HUD lifetime: in a short desktop drawer the Bananas slab scrolls above Feed the Oogas, which stays whole at the panel's foot over nothing, and both lists still reach their last entry",
