@@ -18828,6 +18828,70 @@ body[data-active-scene="studio"] .rail > :is(.account-top, .notification-bell, #
 }
 
 /* The place's own strip at the top left (its views, its game's buttons), as quiet glass buttons. */
+/* The rail measures the whole transport. Keep its width stable as speed and playback state change. */
+:root body .topbar > .presets:has(#lecture-stop:not([hidden])) {
+  gap: 0; box-sizing: border-box; padding: 0 4px; justify-content: center;
+  background: var(--ui-glass); border-radius: var(--ui-r-btn);
+}
+:root body .presets:has(#lecture-stop:not([hidden])) [id^="lecture-"] {
+  min-height: 44px; min-width: 44px; padding: 0 9px; border: 0; background: none; font-size: 13px;
+}
+:root body .presets[data-scene="timechain"]:has(#lecture-stop) [id^="lecture-"]:enabled:hover { background: var(--ui-face-hover); }
+:root body .presets [id^="lecture-"]:focus-visible { outline: 2px solid var(--ui-gold); outline-offset: -3px; }
+:root body #lecture-toggle { color: #b6f1eb; }
+:root body #lecture-speed { color: var(--ui-gold); }
+:root body #lecture-stop { color: #ffb4a6; }
+@media (max-width: 540px) {
+  :root body .presets[data-scene="timechain"]:has(#lecture-stop:not([hidden])) [id^="lecture-"] { padding: 0 4px; font-size: 12px; }
+  :root body #lecture-toggle { flex-basis: 68px; }
+  :root body #lecture-speed { flex-basis: 52px; }
+}
+
+#hangar-sound {
+  box-sizing: border-box; width: min(350px, calc(100vw - 32px));
+  max-height: calc(100dvh - 70px - var(--safe-top) - var(--safe-bottom)); overflow: auto;
+  padding: 4px 14px 12px; background: var(--ui-glass); border: 1px solid var(--ui-edge); font-family: var(--ui-font);
+}
+#hangar-sound .hangar-sound-head { border-bottom: 1px solid var(--ui-edge); }
+#hangar-sound h3 { font: 700 16px var(--ui-font); letter-spacing: normal; }
+#hangar-sound .slab { padding: 0; background: none; border: 0; box-shadow: none; }
+#hangar-sound label { grid-template-columns: 1fr auto; padding-top: 7px; gap: 0; font: 600 13px var(--ui-font); }
+#hangar-sound label span + span { color: var(--ui-on-text); font-variant-numeric: tabular-nums; }
+#hangar-sound input { grid-column: 1 / -1; width: 100%; margin: 0; height: 44px; accent-color: var(--ui-on); }
+#hangar-sound .hangar-sound-note { margin: 0; white-space: normal; font-size: 12px; color: var(--ui-muted); }
+
+#sphere-exit .actions button { min-height: 44px; flex: 1; border: 0; box-shadow: none; }
+#sphere-exit [data-sphere-exit="stay"] { background: var(--ui-on-face); color: var(--ui-on-text); }
+#sphere-exit [data-sphere-exit="leave"] { background: #4a201a; color: #ffc0b0; }
+#sphere-exit .actions button:focus-visible { outline: 2px solid var(--ui-gold); outline-offset: 2px; }
+#curve-stage #curve-class-panel:not([hidden]) { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+#curve-class-panel > :not(button), #curve-class-panel :is(#curve-ask, #curve-leave, #curve-dismiss) { grid-column: 1 / -1; }
+#curve-stage #curve-class-panel button { min-height: 44px; padding: 6px; margin: 0; border: none; }
+#curve-stage #curve-lead { background: #ffbc64; color: #121c27; }
+#curve-stage #curve-dismiss { background: transparent; color: #b6cbdb; }
+#curve-stage #curve-leave { color: #ffb4a6; }
+#curve-stage #curve-class-panel button:hover { text-decoration: underline; }
+
+/* All eleven chapters stay reachable by name. Snap to whole targets on a narrow strip. */
+#curve-lab[open] nav { gap: 2px; padding-inline: 6px; scroll-snap-type: x proximity; }
+#curve-lab[open] nav button { scroll-snap-align: center; padding-inline: 7px; font-size: 13px; }
+#curve-lab[open] nav button::before { content: none; }
+#curve-lab[open] #curve-next { background: #ffbc64; color: #101d28; border: 0; }
+#curve-lab[open] footer button { min-width: 0; padding-inline: 6px; }
+@media (max-width: 480px) {
+  #curve-lab[open] nav button { flex: 1 0 max(60px, 19%); padding-inline: 3px; font-size: 12px; }
+  #curve-lab[open] footer button { flex: 1; padding: 2px; font-size: 12px; white-space: normal; }
+  #curve-lab[open] header { flex-wrap: wrap; }
+  #curve-lab[open] header div { flex: 1 0 100%; }
+  #curve-lab[open] #curve-depth { flex: 1; max-width: none; }
+}
+#genesis-show button { border: 0; box-shadow: none; padding-inline: 10px; }
+#genesis-show .gs-stop { min-width: 76px; justify-content: center; background: #47251e; color: #ffbeac; letter-spacing: normal; }
+#genesis-show .gs-stop i { background: currentColor; }
+#genesis-show button:is(:hover, :focus-visible) { box-shadow: none; outline: 2px solid var(--gn-gold); outline-offset: -2px; }
+#genesis-show:not(:has(.gs-voice:not([hidden]), .gs-who:not([hidden]))) .gs-words { flex: 1 1 0; }
+#genesis-show .gs-caption { min-height: 0; }
+
 :root body .topbar > .presets { gap: 6px; }
 :root body .presets button {
   min-height: 36px;
