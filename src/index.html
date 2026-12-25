@@ -2567,7 +2567,7 @@
       <div class="gs-words"><span class="gs-kicker" id="genesis-show-kicker"></span><p class="gs-caption" id="genesis-show-caption" aria-live="polite"></p></div>
       <button type="button" class="gs-who" id="genesis-show-who" hidden>VOICE: GEORGE</button>
       <button type="button" class="gs-voice" id="genesis-show-voice" aria-pressed="false" aria-label="Read the captions aloud" hidden><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M3 9v6h4l5 4V5L7 9H3z" fill="currentColor"/><path class="gs-waves" d="M15.5 8.6a5 5 0 0 1 0 6.8M18.2 6a8.6 8.6 0 0 1 0 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path class="gs-cross" d="M16 9.5l5 5M21 9.5l-5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><span class="gs-voice-off">READ ALOUD</span><span class="gs-voice-on">READING ALOUD</span></button>
-      <button type="button" class="gs-stop" id="genesis-show-close" aria-label="Stop the show"><i aria-hidden="true"></i>STOP</button>
+      <button type="button" class="gs-stop" id="genesis-show-close" aria-label="Stop the show"><i aria-hidden="true"></i>Stop</button>
     </aside>
     <dialog class="wp-reader" id="wp-reader" aria-label="The Bitcoin whitepaper">
       <div class="wpr-panel">
@@ -2700,10 +2700,10 @@
       <div class="panel-head">
         <h2 id="sphere-exit-title">Leave this room?</h2>
       </div>
-      <p class="help" id="sphere-exit-note">Your Ooga walks back out through the doors to the Timechain Sphere's bridge.</p>
+      <p class="help" id="sphere-exit-note">You’ll walk back to the Timechain Sphere bridge.</p>
       <div class="actions">
-        <button type="button" data-sphere-exit="stay">Stay</button>
-        <button type="button" data-sphere-exit="leave" autofocus>Leave</button>
+        <button type="button" data-sphere-exit="stay" autofocus>Stay</button>
+        <button type="button" data-sphere-exit="leave">Leave</button>
       </div>
     </dialog>
     <dialog class="modal" id="ooga-portal-menu" aria-labelledby="ooga-portal-title" aria-describedby="ooga-portal-status">
@@ -3027,13 +3027,13 @@
     <section class="hangar-sound" id="hangar-sound" aria-label="Hangar sound" hidden>
       <div class="hangar-sound-head">
         <h3>Sound</h3>
-        <button type="button" class="hangar-sound-toggle" id="hangar-sound-toggle" aria-pressed="true">Sound on</button>
+        <button type="button" class="hangar-sound-toggle ui-switch" id="hangar-sound-toggle" aria-label="Hangar sound" aria-pressed="true"></button>
       </div>
       <div class="slab hangar-sound-slab">
-        <label class="hangar-sound-row" for="hangar-volume"><span>Volume</span><input type="range" id="hangar-volume" min="0" max="100" step="5" value="100"></label>
-        <label class="hangar-sound-row" for="hangar-vibration"><span>Vibration</span><input type="range" id="hangar-vibration" min="0" max="100" step="5" value="100"></label>
+        <label class="hangar-sound-row" for="hangar-volume"><span>Volume</span><span aria-hidden="true"></span><input type="range" id="hangar-volume" min="0" max="100" step="5" value="100"></label>
+        <label class="hangar-sound-row" for="hangar-vibration"><span>Vibration</span><span aria-hidden="true"></span><input type="range" id="hangar-vibration" min="0" max="100" step="5" value="100"></label>
       </div>
-      <p class="hangar-sound-note">Pad vibration: Chrome and Edge</p>
+      <p class="hangar-sound-note">Pad vibration works in Chrome and Edge.</p>
     </section>
     <dialog class="hangar-keypad" id="hangar-keypad" aria-label="Door keypad" data-state="idle" tabindex="-1">
       <div class="hangar-keypad-head">
