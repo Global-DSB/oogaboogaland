@@ -45,7 +45,7 @@ import {
   callFeatures, callOn, LINK_FEATURE, LINK_HZ, LINK_BURST, LINK_WANTS, LINK_ACCOUNTS, voiceLinked, restoreLinks, storedLinks, linkView, inVoice,
   chatLog, flooding, floodList, IDLE_MS, castIndex, bodyName, ownedBody, electHost, npcFollowers, claimRefusal, fromRail, toRail, tableListeners, parseClientMessage, playerFromHeaders, spawnPoint, takeToken, voicePeers,
   broadcastWire, BLEND, BLEND_HZ, seenTogether, poseTier, TIERED_GROUPS, POSE_FULL, POSE_REDUCED, POSE_HELD, POSE_EVERY, inspectReporter, INSPECT_FEATURE, worldReporter, audienceRoom, commonsRoom, chatMembersRoom, equipmentRoom, roomFeeds, sessionGone, cleanupPass,
-  roomRoster, ROSTER_FEATURE,
+  roomRoster, ROSTER_FEATURE, BedroomLaptop, laptopEnabled, VIDEO, AUDIO,
 } from "./protocol.js";
 import { randomToken, sha256Hex } from "./crypto.js";
 import { getPlayer } from "./db.js";
@@ -63,7 +63,6 @@ import { venueAudience, sendVenueAudience } from "./room-venue-voice.js";
 import * as transferVoice from "./voice-transfer.js";
 import * as voiceStage from "./voice-stage.js";
 import { readFeed } from "./feed-sources.js";
-import { BedroomLaptop, laptopEnabled, VIDEO, AUDIO } from "./bedroom-laptop.js";
 import * as bedroomMoves from "./bedroom-moves.js";
 
 // The voice cleanup queue's bound (`shedCleanup`).

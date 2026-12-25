@@ -4,7 +4,8 @@ import assert from "node:assert/strict";
 import { memoryD1 } from "./cloudflare-host.mjs";
 import { bedroomFrame, publishRoom } from "../src/main-room.js";
 import { handleCharacterRepos } from "../src/character-repos.js";
-import { BedroomLaptop, laptopEnabled, parseLaptop, VIDEO, AUDIO } from "../src/bedroom-laptop.js";
+import { BedroomLaptop, laptopEnabled, VIDEO, AUDIO } from "../src/protocol.js";
+import { parseLaptop } from "../src/bedroom-laptop.js";
 
 test("rule: only the approved HQ 2 study can host in production, with separate picture and nearby sound limits", async t => {
   const DB = memoryD1(new URL("../migrations/", import.meta.url));
