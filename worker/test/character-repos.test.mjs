@@ -1165,7 +1165,9 @@ test("rule: the move notice is asked of an Ooga not yet published where the isla
   assert.ok(finished.checked && finished.reviewed && !finished.needed);
   assert.equal(assets({ ...done, "legacy/fit.json": null }, progressData).checked, false);
   assert.equal(assets(done, { migrationProgress: null }).uncertain, true);
-  assert.equal(assets(done, { migrationProgress: { live: false } }).problem, "wait");
+  const held = assets(done, { migrationProgress: { live: false } });
+  assert.equal(held.problem, "wait");
+  assert.equal(summaryOf(held), "Your current revision is on hold. Check again later.");
   assert.doesNotMatch(instructions(gaps), /untrusted|downloaded|editable source|renaming|shell.json/);
   assert.equal(assets({ "legacy/fit.json": null }).uncertain, true);
   assert.equal(assets({ "legacy/fit.json": null }).needed, false);

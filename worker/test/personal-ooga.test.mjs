@@ -62,10 +62,14 @@ test("contract: a personal export requires a matching owner, source and empty de
   assert.equal(text(join(out, "character", handle, "character.json")), text(file));
   assert.equal(text(join(out, "character", handle, "src", handle + ".js")), source);
   const pins = verifyFiles(handle, out, ownerCast(handle, out));
-  assert.deepEqual(migrationReview(2, pins), { backup: false, complete: false });
+  assert.deepEqual(migrationReview(handle, 2, pins), { backup: false, complete: false });
   const matches = pins.map(({ path }) => ({ path, status: "match" }));
-  assert.deepEqual(migrationReview(1, matches), { backup: true, complete: false });
-  assert.deepEqual(migrationReview(2, matches), { backup: true, complete: true });
+  assert.deepEqual(migrationReview(handle, 1, matches), { backup: true, complete: false });
+  assert.deepEqual(migrationReview(handle, 2, matches), { backup: true, complete: true });
+  for (const status of ["missing", "review"]) {
+    const changed = matches.map(c => c.path === "portrait.png" ? { ...c, status } : c);
+    assert.deepEqual(migrationReview(handle, 2, changed), { backup: false, complete: false });
+  }
   assert.deepEqual(pins.filter(c => c.status === "match").map(c => c.path), ["src/w-s-bitcoin.js", "portrait.png"]);
   assert.deepEqual(pins.filter(c => c.status === "missing").map(c => c.path), ["legacy/voxel.js", "legacy/fit.json", "legacy/shell.json"]);
   assert.throws(() => exportCast(handle, handle, file, out, null, compared), { code: "EEXIST" });
@@ -156,7 +160,7 @@ test("contract: a renamed owner's checked-out body must match the current handle
   const inspect = () => Object.fromEntries(verifyFiles(handle, root, row, archived, ownerArt).map(c => [c.path, c.status]));
   assert.deepEqual(inspect(), { "src/Bitcoin-Bill.js": "review", "portrait.png": "review", "legacy/voxel.js": "match",
     "legacy/fit.json": "match", "legacy/portrait.png": "match" });
-  assert.deepEqual(migrationReview(2, verifyFiles(handle, root, row, archived, ownerArt)), { backup: true, complete: false });
+  assert.deepEqual(migrationReview(handle, 2, verifyFiles(handle, root, row, archived, ownerArt)), { backup: true, complete: false });
   rmSync(join(installed, "fit.json"));
   writeFileSync(join(dir, "src", former + ".js"), "  // OBL helper arms stale");
   const stale = inspect();

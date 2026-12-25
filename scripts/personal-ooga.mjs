@@ -394,9 +394,10 @@ export const auditCheckout = (root, row, archived, portrait) => {
 
 // The live body, historical backup and editable files have different
 // references. Never mark a backup verified from a publication alone.
-export const migrationReview = (standard, checks) => {
+export const migrationReview = (handle, standard, checks) => {
   const archive = checks.filter(c => c.path.startsWith("legacy/"));
-  const backup = archive.some(c => c.path === "legacy/voxel.js") && archive.every(c => c.status === "match");
+  const portrait = !Object.hasOwn(fallbackPins.characters, handle) || checks.some(c => c.path === "portrait.png" && c.status === "match");
+  const backup = portrait && archive.some(c => c.path === "legacy/voxel.js") && archive.every(c => c.status === "match");
   const complete = standard === 2 && backup && checks.every(c => c.status === "match");
   return { backup, complete };
 };
@@ -414,7 +415,7 @@ const verifyMigration = async (login, repo, list, out) => {
   console.log(await published(row, list));
   const report = (archived, portrait, candidate, publication) => {
     const checks = verifyFiles(login, repo, row, archived, portrait);
-    const { backup, complete } = migrationReview(row.standard, checks);
+    const { backup, complete } = migrationReview(row.handle, row.standard, checks);
     const folder = dirname(characterPath(row.standard, row.named));
     console.log(folder);
     for (const { path, status } of checks) console.log(status, path);
@@ -446,7 +447,7 @@ const verifyMigration = async (login, repo, list, out) => {
       process.exitCode = 1;
     }
   };
-  if (Object.hasOwn(offlineSources, row.handle)) {
+  if (Object.hasOwn(fallbackPins.characters, row.handle)) {
     if (!out) return report();
     row.offline = await offlineBody(row.handle);
   }
@@ -542,7 +543,7 @@ export const auditRows = async dir => {
     const { handle } = entry, row = castRow(handle), login = row.github_login || handle;
     const builder = builderFor(castSource(handle), helpers);
     row.helpers = Array.from(builder.matchAll(/^  \/\/ OBL helper (\w+) /gm), match => match[1]);
-    if (Object.hasOwn(offlineSources, handle)) row.offline = await offlineBody(handle);
+    if (Object.hasOwn(fallbackPins.characters, handle)) row.offline = await offlineBody(handle);
     const item = published.get(handle.toLowerCase());
     if (item) {
       const body = readBake(join(dir, item.digest + ".json"));

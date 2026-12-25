@@ -57,7 +57,7 @@
     const reviewed = live && progress.reviewedBackup === true;
     const checked = live && !needed && !uncertain && migration?.standard === 2 && !!repository;
     return { needed, uncertain, published, publish, rename, upgrade, source, named, install, repository, repositoryId, problem,
-      live, reviewed, checked, error: error || (problem ? "Your current revision is on hold." : ""),
+      live, reviewed, checked, held: progress?.live === false, error: error || (problem ? "Your current revision is on hold." : ""),
       pinned, missing: gaps.map(path => "character/" + named + "/" + path).join(", "), labels: gaps.map(path => assets[path]).join(", ") };
   };
   const titleOf = (plan) => {
@@ -70,7 +70,7 @@
   };
   const summaryOf = (plan) => {
     if (plan.retry) return "Your look is published. Check again to see which steps remain.";
-    if (plan.problem) return plan.error + (plan.published ? " Your previous version is still on file." : "") +
+    if (plan.problem) return plan.error + (plan.published && !plan.held ? " Your previous version is still on file." : "") +
       (plan.problem === "wait" ? " Check again later." : " Check sync before changing your look.");
     const steps = [];
     if (plan.rename) steps.push("Rename ooga-characters to ooga in place.");

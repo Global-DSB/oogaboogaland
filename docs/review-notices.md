@@ -57,6 +57,7 @@ points to the same card. There is no broadcast or new inbox record.
 | Standard 1 | Move the declared folders and manifest together to standard 2, preserving character data |
 | A published cast design without the usual editable file | An optional check for alternate sources and a [local comparison](character-repos.md). A missing conventional path alone cannot prove the source is absent |
 | A published design with missing backup files | Expand the missing backup paths for the current portrait, original builder, individual fit or historical Chat tile. Pinned offline copies use their reviewed files, including the original shell |
+| The current revision is held, with or without a rollback | “Your Ooga update is on hold” asks the owner to check again later. It makes no claim about which look is visible |
 | A sync problem | Resolve that first. A pause or daily limit calls for waiting. A room problem calls for checking the room |
 | A current layout with no known steps | No migration card |
 
