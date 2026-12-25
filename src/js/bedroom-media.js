@@ -39,9 +39,9 @@
     };
     // The HQ room card owns the menu and keeps the live controls when folded.
     const panel = document.createElement("nav"), live = document.createElement("div");
-    panel.className = "bedroom-media slab";
+    panel.className = "bedroom-media";
     panel.setAttribute("aria-label", "Room media");
-    live.className = "bedroom-live slab";
+    live.className = "bedroom-live";
     const menu = { panel, live, room: site.room };
     const summary = element(live, "small"), heading = element(panel, "strong", "Laptop");
     heading.className = "sound-mixer-here";
