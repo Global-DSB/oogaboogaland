@@ -1,5 +1,5 @@
 // The Worker grants the controls. A desk, a login or an editor preview
-// alone never opens the source picker. One nearby pilot room per island.
+// alone never opens the source picker. One sharing room per island.
 (() => {
   "use strict";
   const BL = window.BL;
@@ -35,7 +35,8 @@
     // Capture can be acknowledged after the picker has hidden the island.
     // Keep the last listener pose even before a share exists.
     const ear = { x: 0, y: 0, z: 0, fx: 0, fz: 0 };
-    let controls, end, project, seek, stream, tab, youtube, media, at, level, owner = false, audience = false;
+    const audience = { video: false, audio: false };
+    let controls, end, project, seek, stream, tab, youtube, media, at, level, owner = false;
     let picking = 0, disposed = false, closeTimer, responseAt = Date.now();
     const slider = (parent, title, min, max, initial, change) => {
       const row = element(parent, "div");
@@ -139,9 +140,7 @@
           "Sharing cancelled or permission denied." : error.message);
       }
     };
-    const ownerControls = () => {
-      if (projector) project = button(body, "", () => write("project", { on: !projector.on }));
-      controls = element(body, "section");
+    const localLinks = () => {
       const form = element(controls, "form");
       const link = element(form, "input");
       link.placeholder = "Paste a YouTube link";
@@ -157,10 +156,6 @@
         link.value = "";
         link.blur();
       };
-      const share = button(controls, "Share screen", choose);
-      share.disabled = !navigator.mediaDevices?.getDisplayMedia;
-      element(controls, "small", share.disabled ? "Screen sharing is unavailable in this browser. You can still paste a YouTube link." :
-        "Choose a tab, window or screen. Include audio if offered. Everyone in the room can watch. Nearby players can hear through open doors and windows. Check for notifications and sound from other apps.");
       seek = element(body, "form");
       const time = element(seek, "input");
       time.type = "number"; time.min = 0; time.max = 604800; time.required = true;
@@ -170,19 +165,34 @@
         event.preventDefault();
         if (youtube) write("youtube", { id: media.id, start: time.valueAsNumber });
       };
+    };
+    const ownerControls = () => {
+      if (projector) {
+        project = button(body, "", () => write("project", { on: !projector.on }));
+        project.className = "bedroom-project";
+        body.prepend(project);
+      }
+      controls = element(body, "section");
+      const share = button(controls, "Share screen", choose);
+      share.className = "primary";
+      share.disabled = !navigator.mediaDevices?.getDisplayMedia;
+      element(controls, "small", share.disabled ? "To share, open your room in a desktop browser that supports screen sharing." :
+        "Guests inside can watch. Include tab audio to let people hear through open doors and windows. Check for private notifications.");
+      if (/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(location.origin)) localLinks();
       end = button(live, "Stop", stop);
       end.className = "menu-button";
+      end.setAttribute("aria-label", "Stop sharing");
     };
     const render = () => {
       live.hidden = !owner || !media && !stream;
-      heading.textContent = media ? youtube ? "YouTube" : level === 1 ? "Laptop audio" : "Screen share" : "Laptop";
+      heading.textContent = media ? youtube ? "YouTube" : level === 1 ? "Room audio" : "Screen share" : "Laptop & projector";
       if (project) {
         project.textContent = projector.on ? "Turn projector off" : "Turn projector on";
         project.setAttribute("aria-pressed", String(projector.on));
       }
       if (controls) {
         controls.hidden = !!(media || stream);
-        seek.hidden = !youtube;
+        if (seek) seek.hidden = !youtube;
       }
       framing.hidden = !owner || !tab?.crop;
       full.hidden = !tab || level !== 2 || !viewer.requestFullscreen;
@@ -201,12 +211,13 @@
         if (owner) ownerControls();
         else {
           picking++; release();
-          controls.remove(); end.remove(); seek.remove(); project?.remove();
+          controls.remove(); end.remove(); seek?.remove(); project?.remove();
           controls = end = seek = project = null;
         }
       }
-      audience = msg.viewers > 0 || msg.listeners > 0;
-      summary.textContent = owner && msg.media ? msg.viewers + " watching · " + msg.listeners + " outside" : "";
+      audience.video = msg.viewers > 0;
+      audience.audio = audience.video || msg.listeners > 0;
+      summary.textContent = owner && msg.media ? msg.viewers + " watching · " + msg.listeners + " audio only" : "";
       // Crossing an open threshold changes picture access. Keep the same
       // listener and its playback permission while the audio remains live.
       if (tab && !stream && at === msg.at && msg.media?.op === "tab" && level !== msg.level) {
@@ -219,7 +230,7 @@
         if (media?.op === "tab") {
           clearTimeout(closeTimer);
           if (owner && !stream) { stop(); return; }
-          tab = BL.bedroomTab.create(site, surface, stream, send, stop, note, watch, ear);
+          tab = BL.bedroomTab.create(site, surface, stream, send, stop, note, watch, ear, audience);
           if (tab.crop) {
             fill = tab.browser;
             zoom.input.value = 100;
@@ -267,7 +278,7 @@
     const refresh = setInterval(watch, 3000);
     window.addEventListener("pagehide", leave);
     write("watch");
-    const sharing = () => owner && audience && tab && stream?.active && Date.now() - responseAt <= 12000;
+    const sharing = () => owner && audience.audio && tab && stream?.active && Date.now() - responseAt <= 12000;
     return { site, receive, step, dispose, sharing, packet: (data, magic) => {
       if (level === 2 || magic === 0x31414c42) tab?.packet(data, magic);
     } };

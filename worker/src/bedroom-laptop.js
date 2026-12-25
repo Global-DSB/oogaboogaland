@@ -1,4 +1,4 @@
-// A single, explicitly enabled loopback preview. Media is transient and
+// One production study or an explicit loopback preview. Media is transient and
 // delivered on the existing island socket. Never keep it in an attachment.
 import { visibleRevisions } from "./appearance-revisions.js";
 import { editing } from "./bedroom-layouts.js";
@@ -19,16 +19,26 @@ export const parseLaptop = msg => {
 export const pilot = (env, id) => env.ENVIRONMENT === "local" && editing(env) &&
   !!id && String(id) === env.BEDROOM_LAPTOP_OWNER;
 
+// The production grant belongs to both the account and the door. Moving
+// the claim, replacing the owner or leaving the study turns it off.
+const hq2 = env => env.ENVIRONMENT === "production" && env.BEDROOM_HQ2_MEDIA === "1" && editing(env);
+export const laptopEnabled = env => hq2(env) || pilot(env, env.BEDROOM_LAPTOP_OWNER);
+export const canHost = (env, id, key) => pilot(env, id) ||
+  hq2(env) && id === 95375789 && key === "10.915214,-7,20.528532";
+export const mediaDesk = (env, id, key, layout) => canHost(env, id, key) &&
+  layout?.furniture === "writing-desk" && (env.ENVIRONMENT === "local" || layout.study === true);
+
 // Check the live publication, including moderation, before starting or
 // replacing a source. No database read on a frame or movement update.
-const published = async (db, id, key) => {
+const published = async (env, id, key) => {
+  const db = env.DB;
   const row = await db.prepare(`SELECT 'room' AS kind, m.room_key AS subject, m.layout, o.token
     FROM main_room_claims m JOIN character_repos r USING(player_id, repo_id)
     JOIN appearance_owners o USING(player_id) JOIN players p ON p.id = m.player_id
     WHERE m.player_id = ?1 AND m.room_key = ?2 AND m.layout IS NOT NULL AND p.banned_at IS NULL
       AND NOT EXISTS (SELECT 1 FROM main_room_holds WHERE room_key = ?2)
       AND NOT EXISTS (SELECT 1 FROM character_blocks WHERE player_id = ?1)`).bind(id, key).first();
-  if (!row || JSON.parse(row.layout).furniture !== "writing-desk") return false;
+  if (!row || !mediaDesk(env, id, key, JSON.parse(row.layout))) return false;
   const [check] = await visibleRevisions(db, [row]);
   return !check.revoked && check.revision;
 };
@@ -39,7 +49,7 @@ const present = (room, p) => !p.held && !!p.body &&
   !p.cabinet && !p.bedroomPending && room.players.get(p.id) === p;
 const live = (room, p) => present(room, p) && p.bedroomPose;
 const owns = (room, p, r) => r && r.owner === p.id && p.bedroom === r && live(room, p) &&
-  !(p.interior?.key === r.key && p.interior.i >= 20) && insideBedroom(r.key, p) && pilot(room.env, p.id);
+  !(p.interior?.key === r.key && p.interior.i >= 20) && insideBedroom(r.key, p) && canHost(room.env, p.id, r.key);
 
 // Each opening carries audio only on its own side. Outside the glass a
 // jetpack rider can leave the HQ zone. Require a fresh accepted outdoor pose.
@@ -77,7 +87,7 @@ export class BedroomLaptop {
     const room = this.room, key = msg.key;
     if (msg.op === "leave") return this.leave(p);
     const r = room.bedrooms?.rooms.get(key);
-    if (!r || !pilot(room.env, r.owner)) return;
+    if (!r || !canHost(room.env, r.owner, key)) return;
     if (msg.op === "watch") {
       if (p.laptopWatchAt > Date.now()) return;
       p.laptopWatchAt = Date.now() + 350;
@@ -86,7 +96,7 @@ export class BedroomLaptop {
       this.sync(p);
       return;
     }
-    if (!owns(room, p, r)) return;
+    if (!owns(room, p, r) || msg.op === "youtube" && room.env.ENVIRONMENT !== "local") return;
     if (msg.op === "stop") { this.stop(); return; }
     if (p.watchKey !== key || p.watchUntil < Date.now()) return;
     if (msg.op === "project") {
@@ -109,9 +119,9 @@ export class BedroomLaptop {
 
   async start(p, r, msg, request) {
     const room = this.room;
-    const revision = await published(room.env.DB, p.id, r.key).catch(() => false);
+    const revision = await published(room.env, p.id, r.key).catch(() => false);
     if (request !== this.serial) return;
-    if (!revision || r !== room.bedrooms.rooms.get(r.key) || !owns(room, p, r) || p.watchKey !== r.key) {
+    if (!revision || r !== room.bedrooms.rooms.get(r.key) || !owns(room, p, r) || p.watchKey !== r.key || p.watchUntil < Date.now()) {
       if (live(room, p)) room.send(p.ws, { t: "laptop", key: r.key, error: true });
       return;
     }
@@ -131,7 +141,7 @@ export class BedroomLaptop {
           host.watchUntil < now || host.watchKey !== gate.key) return this.stop();
       if (now >= this.verifyAt) {
         this.verifyAt = now + 5000;
-        published(room.env.DB, host.id, gate.key).catch(() => false).then(current => {
+        published(room.env, host.id, gate.key).catch(() => false).then(current => {
           if (this.source === source && current !== revision) this.stop();
         });
       }
@@ -142,8 +152,12 @@ export class BedroomLaptop {
     for (const q of room.players.values()) {
       if (!q.watchKey || q === source?.host) continue;
       const r = room.bedrooms.rooms.get(q.watchKey);
-      const level = source && source.gate === r && q.watchUntil >= now ?
+      let level = source && source.gate === r && q.watchUntil >= now ?
         audience(room, q, r, source.msg.audio) : 0;
+      // Keep separate places for the common area so listeners never displace
+      // viewers. An idle projector doesn't relay pictures or audio.
+      if (media?.op === "tab" && room.env.ENVIRONMENT === "production" &&
+          (level === 2 && viewers >= 4 || level === 1 && listeners >= 4)) level = 0;
       if (level === 2) viewers++;
       if (level === 1) listeners++;
       const owner = !!owns(room, q, r);
@@ -185,7 +199,7 @@ export class BedroomLaptop {
   }
 
   leave(p) {
-    if (p.watchKey && pilot(this.room.env, p.id)) ++this.serial;
+    if (p.watchKey && canHost(this.room.env, p.id, p.watchKey)) ++this.serial;
     p.watchKey = p.laptopSource = null;
     if (this.source?.host === p) this.stop();
   }

@@ -63,7 +63,7 @@ import { venueAudience, sendVenueAudience } from "./room-venue-voice.js";
 import * as transferVoice from "./voice-transfer.js";
 import * as voiceStage from "./voice-stage.js";
 import { readFeed } from "./feed-sources.js";
-import { BedroomLaptop, VIDEO, AUDIO } from "./bedroom-laptop.js";
+import { BedroomLaptop, laptopEnabled, VIDEO, AUDIO } from "./bedroom-laptop.js";
 import * as bedroomMoves from "./bedroom-moves.js";
 
 // The voice cleanup queue's bound (`shedCleanup`).
@@ -104,7 +104,7 @@ export class Room extends DurableObject {
       return;
     }
     this.aquarium = ctx?.id?.name === "emberden-aquarium";
-    if (env.ENVIRONMENT === "local" && env.BEDROOM_LAPTOP_OWNER && ctx.id?.name === "island")
+    if (ctx?.id?.name === "island" && laptopEnabled(env))
       this.laptop = new BedroomLaptop(this);
     this.suiteViews=[];this.rollers=rollers.fresh();
     if (this.aquarium) this.galleryTrips = [null, null];

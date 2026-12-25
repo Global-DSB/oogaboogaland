@@ -852,7 +852,7 @@
         denRoom = feed.denReserved ? null : undefined;
         login = user; ready = !!account; custom = !!account?.custom; backup = account?.backup; own = null;
         for (const [room, site] of seen) {
-          // Only the Worker's local pilot flag may connect a laptop to media.
+          // Only the Worker's grant may connect a study to shared media.
           if (site.laptop && site.group?.laptop) laptop = site;
           const props = site.group?.interiors;
           if (props?.sleepingBag) {

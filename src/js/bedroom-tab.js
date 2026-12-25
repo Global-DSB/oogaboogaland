@@ -105,7 +105,7 @@
     }
     return { x: p[0], y: p[1], z: p[2] };
   };
-  const create = (site, surface, stream, send, stop, status, watch, ear) => {
+  const create = (site, surface, stream, send, stop, status, watch, ear, audience) => {
     const room = site.room, s = Math.sin(room.angle), c = Math.cos(room.angle);
     // The sliding panel sits 37 cm behind the entrance, as in hq21-door.
     const door = Math.hypot(room.entrance.x, room.entrance.z) + .37;
@@ -139,7 +139,7 @@
           const message = new Uint8Array(blob.size + 4);
           new DataView(message.buffer).setUint32(0, 0x31564c42, true);
           message.set(new Uint8Array(await blob.arrayBuffer()), 4);
-          if (active) send(message.buffer);
+          if (active && audience.video) send(message.buffer);
         } finally { encoding = false; }
       };
       // Detailed desktops can exceed the room packet limit. Retry once
@@ -153,7 +153,7 @@
       const draw = now => {
         if (!active || !video.videoWidth || !video.videoHeight) return;
         paint(video, video.videoWidth, video.videoHeight);
-        if (!BL.bedroomInteriors.preview && !encoding && now >= next) {
+        if (audience.video && !BL.bedroomInteriors.preview && !encoding && now >= next) {
           next = now + 100;
           encoding = true;
           small.drawImage(canvas, 0, 0, 640, 360);
@@ -260,7 +260,7 @@
                 break;
               }
             }
-            send(data);
+            if (audience.audio) send(data);
             pcm.port.postMessage(data, [data]);
           };
         }
@@ -291,7 +291,7 @@
         update(true);
         audioStatus();
       } catch {
-        if (active) status("Shared audio unavailable. Check the local site build and audio settings.");
+        if (active) status("Shared audio unavailable. Check your browser’s audio settings.");
       }
     };
     const laptop = origin(site.group.laptop, site.group);

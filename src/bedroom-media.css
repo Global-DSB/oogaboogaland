@@ -11,10 +11,23 @@
   display: grid; grid-template-columns: minmax(0, 1fr); gap: 9px; min-width: 0; padding: 0;
 }
 .hq-claim .bedroom-media { padding: 12px; }
+.hq-claim .bedroom-media small, .bedroom-live small { font-size: 13px; line-height: 1.4; }
+.hq-claim .bedroom-media button, .hq-room-bar button { min-height: 40px; }
+.hq-claim .bedroom-media button:focus-visible, .hq-room-bar button:focus-visible {
+  outline: 2px solid var(--accent-text); outline-offset: 2px;
+}
+.hq-claim .bedroom-project[aria-pressed="true"] { background: #294337; color: #c6f2d6; }
+.hq-claim .bedroom-live { position: sticky; top: 0; z-index: 1; }
+.bedroom-live .menu-button { flex: none; background: #6c2c24; color: #fff4dd; }
+.hq-claim:has(.bedroom-media) { scrollbar-gutter: stable; }
+.hq-claim .bedroom-media .sound-mixer-row { min-width: 0; }
+.hq-claim .bedroom-media .sound-mixer-row input { min-width: 0; }
 .hq-claim .bedroom-media [hidden], .bedroom-media p:empty, .bedroom-live small:empty { display: none; }
 .hq-claim .bedroom-media section { overflow: visible; }
 .bedroom-media form input { flex: 1 1 0; min-width: 0; align-self: stretch; }
 @media (pointer: coarse) {
+  .hq-claim button, .hq-room-bar button { min-height: 44px; }
+  .hq-claim .modal-close { min-width: 44px; }
   .bedroom-media form input { min-height: 44px; font-size: 16px; }
 }
 .bedroom-screen:not(:fullscreen) { display: none; }
