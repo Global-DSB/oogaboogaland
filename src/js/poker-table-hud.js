@@ -10,8 +10,15 @@
     ["Pizza Day", "enamel", "#e7ae87"],
     ["The Halving", "solar", "#efb383"],
     ["Twenty One Million", "assay", "#e5c58b"],
-    ["Mt. Gox", "slate", "#d9b888"]
+    ["Mt. Gox", "slate", "#d9b888"],
+    ...[1,2,3,4].map(n=>["High Rollers "+n,"slate","#d6ebe7"]),
+    // The private room the visitor is in (`dress`).
+    ["Private room","slate","#d9b888"]
   ];
+  const ROOM = tables.length - 1;
+  let dressed = 0;
+  const dress = (name, color) => { tables[ROOM][0] = name; tables[ROOM][2] = color; dressed++; };
+  const titleOf = i => i === ROOM ? tables[i][0] : "Table " + (i + 1) + " \u00b7 " + tables[i][0];
   const TAU = 2 * Math.PI;
   function paintCrest(canvas, index) {
     const c = canvas.getContext("2d");
@@ -23,7 +30,7 @@
     const stroke = (...xy) => { c.beginPath(); c.moveTo(xy[0],xy[1]); for(let j=2;j<xy.length;j+=2)c.lineTo(xy[j],xy[j+1]); c.stroke(); };
     const circle = (x,y,r,solid=false) => { c.beginPath();c.arc(x,y,r,0,TAU); if(solid)c.fill();else c.stroke(); };
     const text = (value,size) => { c.textAlign="center";c.textBaseline="middle";c.font="bold "+size+"px monospace";c.fillText(value,0,1); };
-    switch(index) {
+    switch(index>=8 ? 7 : index) {
       case 0:
         c.rotate(.32); for(let j=0;j<12;j++){c.rotate(TAU/12);stroke(-4,-23,0,-30,4,-23);}
         circle(0,0,21);circle(0,0,17);text("0",18);break;
@@ -58,20 +65,20 @@
   }
   function create(el) {
     const art = el.querySelector(".poker-felt"), crests = el.querySelectorAll(".poker-crest"), named = el.querySelectorAll("[data-poker-table-name]");
-    let index = -1;
+    let index = -1, worn = 0;
     function update(next, focused) {
-      if (index !== next) {
-        index = next;
+      if (index !== next || next === ROOM && worn !== dressed) {
+        index = next; worn = dressed;
         el.dataset.pokerEra = tables[index][1];
         for (const crest of crests) paintCrest(crest, index);
-        for (const n of named) n.textContent = "Table " + (index + 1) + " · " + tables[index][0];
+        for (const n of named) n.textContent = titleOf(index);
       }
       if (focused && art.dataset.index !== String(index)) {
-        art.src = BL.pokerTableArt[index];
+        art.src = BL.pokerTableArt[index] || BL.pokerTableArt[7];
         art.dataset.index = index;
       }
     }
     return { update };
   }
-  BL.pokerTableHud = { tables, create, paintCrest };
+  BL.pokerTableHud = { tables, ROOM, dress, titleOf, create, paintCrest };
 })();

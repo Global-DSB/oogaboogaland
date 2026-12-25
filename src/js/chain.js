@@ -102,8 +102,10 @@
     // Chain
     headers: [], headerArrival:false, headerSeenAt:0, height: 0, tipHash: "", lastTxCount: 0, lastWeight: 0, lastSize: 0, lastBlockAt: 0, pace: TARGET_BLOCK,
     // Mining and market
-    progressPercent: 0, difficultyChange: 0, remainingBlocks: 0, remainingTime: 0, avgBlockMs: 0,
+    progressPercent: 0, difficultyChange: 0, retarget: null, remainingBlocks: 0, remainingTime: 0, avgBlockMs: 0,
     hashrate: 0, difficulty: 0, priceUsd: 0, priceOpenUsd: 0, priceSource: null,
+    // The open of the current UTC day (`priceDayOpenAt` that day's midnight, UTC ms), from Coinbase's daily candle.
+    priceDayOpenUsd: 0, priceDayOpenAt: 0,
     // Derived weather axes, 0..1
     soak: 0, gale: 0
   };
@@ -137,8 +139,7 @@
   };
   const visible = () => typeof document === "undefined" || document.visibilityState !== "hidden";
 
-  const getUrl = async (url) => {
-    const controller = new AbortController();
+  const getUrl = async (url, controller = new AbortController()) => {
     const timer = window.setTimeout(() => controller.abort(), TIMEOUT_MS);
     try {
       const res = await fetch(url, { signal: controller.signal, cache: "no-store" });
@@ -156,6 +157,8 @@
     }
   };
   const get = (path) => getUrl(`${base}${path}`);
+  // Historical pages for the vault, through the same provider as the tip.
+  const blockPage = (height, controller) => getUrl(base + (base === MEMPOOL ? "/v1/blocks/" : "/blocks/") + height, controller);
   // Three consecutive failures on the preferred provider hand the session to Esplora; a pinned
   // provider never switches, it just keeps failing quietly and the island keeps its last numbers.
   // Every failure pushes the next poll of every kind further out, so a provider that is down or rate
@@ -273,16 +276,21 @@
     if (source==="rest" && BL.mempool?.state.connected && Date.now()-BL.mempool.state.lastAt<90000 &&
         old && head.height<=old.height && old.id===BL.mempool.state.tipHash && head.id!==old.id) return;
     const byId=new Map(previous.map(h=>[h.id,h]));
-    for (const b of valid) byId.set(b.id.toLowerCase(),{id:b.id.toLowerCase(),height:b.height,
-      parent:b.height ? b.previousblockhash.toLowerCase() : null,time:b.timestamp,txCount:b.tx_count});
+    for (const b of valid) {
+      const id=b.id.toLowerCase();
+      const difficulty=Number.isFinite(b.difficulty) && b.difficulty>0 ? b.difficulty : byId.get(id)?.difficulty || 0;
+      byId.set(id,{id,height:b.height,difficulty,
+        parent:b.height ? b.previousblockhash.toLowerCase() : null,time:b.timestamp,txCount:b.tx_count});
+    }
     const linked=[];
     let h=byId.get(head.id.toLowerCase());
-    while (h && linked.length<5) {
+    // Keep a bounded history for one archive page plus in-flight arrivals.
+    while (h && linked.length<153) {
       linked.push(h);
       const parent=byId.get(h.parent);
       h=parent && parent.height===h.height-1 ? parent : null;
     }
-    if (linked.length===previous.length && linked.every((b,i)=>b.id===previous[i].id)) return;
+    if (linked.length===previous.length && linked.every((b,i)=>b.id===previous[i].id && b.difficulty===previous[i].difficulty)) return;
     if (!old || linked[0].id!==old.id) {
       snapshot.headerArrival=source!=="baseline" && !!old && linked[0].parent===old.id && linked[0].height===old.height+1;
       snapshot.headerSeenAt=Date.now();
@@ -343,6 +351,12 @@
     if (!d || typeof d !== "object") return;
     snapshot.progressPercent = Number(d.progressPercent) || 0;
     snapshot.difficultyChange = Number(d.difficultyChange) || 0;
+    // Bind both percentages to their boundary. A zero change is a real
+    // reading, distinct from an incomplete socket message or a cold cache.
+    if (Number.isSafeInteger(d.nextRetargetHeight) && d.nextRetargetHeight > 0 &&
+        Number.isFinite(d.difficultyChange) && Number.isFinite(d.previousRetarget)) {
+      snapshot.retarget = { next: d.nextRetargetHeight, estimate: d.difficultyChange, previous: d.previousRetarget };
+    }
     snapshot.remainingBlocks = d.remainingBlocks | 0;
     snapshot.remainingTime = Number(d.remainingTime) || 0;
     const avg = Number(d.timeAvg);
@@ -444,8 +458,30 @@
   });
   // Price is its own minute cycle, whatever the chain provider is doing, so a fallback session keeps
   // its ticker and Ooga Mine's candles move with the real coin; it stands down while the socket prices.
+  // The UTC day's open, asked once a day (and again five minutes after a miss) of Coinbase Exchange's daily candles,
+  // whose rows ([time s, low, high, open, close, volume], newest first) start at midnight UTC.
+  const DAY_MS = 86400000, DAY_OPEN_URL = "https://api.exchange.coinbase.com/products/BTC-USD/candles?granularity=86400";
+  let dayOpenRetry = 0;
+  const pollDayOpen = async () => {
+    const now = Date.now(), day = Math.floor(now / DAY_MS) * DAY_MS;
+    if (snapshot.priceDayOpenAt === day || now < dayOpenRetry) return false;
+    dayOpenRetry = now + 300000;
+    try {
+      const rows = await getUrl(DAY_OPEN_URL);
+      const row = Array.isArray(rows) ? rows.find(r => Array.isArray(r) && Number(r[0]) * 1000 === day) : null;
+      const open = row ? Number(row[3]) : 0;
+      if (!(open > 0)) return false;
+      snapshot.priceDayOpenUsd = open;
+      snapshot.priceDayOpenAt = day;
+      return true;
+    } catch {
+      return false;
+    }
+  };
   const pollTicker = guard("price", async () => {
-    if (priceFresh() || !(await pollPrice())) return;
+    const opened = await pollDayOpen();
+    const priced = !priceFresh() && await pollPrice();
+    if (!opened && !priced) return;
     emit();
     save();
   });
@@ -540,7 +576,7 @@
     "count", "vsize", "totalFee", "deep", "floor", "nextFee", "fastestFee", "halfHourFee", "hourFee",
     "economyFee", "minimumFee", "height", "lastTxCount", "lastWeight", "lastSize", "lastBlockAt",
     "pace", "progressPercent", "difficultyChange", "remainingBlocks", "remainingTime", "avgBlockMs", "hashrate",
-    "difficulty", "priceUsd", "priceOpenUsd", "paying", "payEma", "payAt"
+    "difficulty", "priceUsd", "priceOpenUsd", "priceDayOpenUsd", "priceDayOpenAt", "paying", "payEma", "payAt"
   ];
   const save = () => {
     try {
@@ -706,7 +742,7 @@
 
   BL.chain = {
     MEMPOOL, ESPLORA, LADDER, TARGET_BLOCK, PAY_DRY, PAY_FULL, snapshot, start, setHidden, subscribe, dispose, derive,
-    paySoak, noteHeaders, readBacklog, readBlocks, readFees, readEstimates, readDifficulty, readTicker,
+    paySoak, noteHeaders, blockPage, readBacklog, readBlocks, readFees, readEstimates, readDifficulty, readTicker,
     get extended() { return extended(); }, get backoff() { return backoff; }, get base() { return base; }, recover,
     PRICE_SOURCES, pollPrice, ingest: onFeedEvent
   };

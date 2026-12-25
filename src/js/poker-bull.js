@@ -105,7 +105,12 @@
       clay(1.51, 1.17, 0.13 + side * 0.3, 0.245, 0.116, 0.135, -0.44, 0.055);
       clay(2.12, 0.82, 0.145 + side * 0.17, 0.11, 0.069, 0.073, -0.43, 0.024, true);
     }
-    const g = M.geometry(),
+    return surface(field,nx,ny,nz,ox,oy,oz,step,ORANGE);
+  };
+
+  // Surface nets shared by the two animal castings. One vertex per boundary cell.
+  const surface = (field,nx,ny,nz,ox,oy,oz,step,color) => {
+    const plane = nx * ny, g = M.geometry(),
       // A quad reads back at most one z plane and one row from its current surface cell.
       cells = new Int32Array(plane + nx + 1),
       strides = [1, nx, plane];
@@ -140,7 +145,7 @@
             const u = strides[(a + 1) % 3],
               v = strides[(a + 2) % 3];
             const quad = [cells[i % cells.length], cells[(i - u) % cells.length], cells[(i - u - v) % cells.length], cells[(i - v) % cells.length]];
-            M.face(g, inside ? quad : quad.reverse(), ORANGE);
+            M.face(g, inside ? quad : quad.reverse(), color);
           }
         }
     return g;
@@ -203,6 +208,15 @@
     const g = casting(lite),
       steps = lite ? 2 : 4,
       sides = lite ? 8 : 14;
+    // Bake the warm underside and fine casting grain once, before attaching
+    // the horns, eyes and polished details. Keep one smooth normal field.
+    const finish = ["#b85b18","#cf751e","#df8c28","#ec9d33","#f6ae42","#ffbd52","#ffc965","#ffd57e"].map(rgb);
+    const v = g.verts;
+    for (const face of g.faces) {
+      const k = face.i[0]*3, y = v[k+1];
+      const grain = Math.sin(59*y+2*v[k]+v[k+2]);
+      face.color = finish[Math.min(7,Math.max(0,Math.floor(.4+y*2.12+grain*.27)))];
+    }
     const along = (knots, color, axis) => detail(g, knots, color, axis, steps, sides);
     for (const side of [-1, 1]) {
       // Curl outward from the poll, up and forward, with the polished tips above the forehead.
@@ -275,8 +289,44 @@
       [0, 0, 1]
     );
     g.smooth = true;
-    g.tintedMetal = 0.8;
+    g.tintedMetal = .88;
     return g;
   };
-  BL.pokerBull = { build };
+  // The top of the casting as walkers meet it: the highest vertex over each CELL-metre column of model space, widened by a
+  // cell so the smooth skin has no gaps between its vertices. `survey` reads a built casting once a page; `topAt` answers
+  // in model space (-Infinity where nothing stands). The hall sets `pose` (its yaw and scale) each frame.
+  const CELL = 0.1, X0 = -2.4, Z0 = -1.4, NX = 50, NZ = 28;
+  let tops = null;
+  const survey = g => {
+    if (tops) return;
+    const raw = new Float32Array(NX * NZ).fill(-Infinity), v = g.verts;
+    for (let i = 0; i < v.length; i += 3) {
+      const cx = Math.floor((v[i] - X0) / CELL), cz = Math.floor((v[i + 2] - Z0) / CELL);
+      if (cx < 0 || cz < 0 || cx >= NX || cz >= NZ) continue;
+      const k = cx + cz * NX;
+      if (v[i + 1] > raw[k]) raw[k] = v[i + 1];
+    }
+    tops = new Float32Array(NX * NZ).fill(-Infinity);
+    for (let z = 0; z < NZ; z++) for (let x = 0; x < NX; x++) {
+      let top = -Infinity;
+      for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
+        const a = x + dx, b = z + dz;
+        if (a >= 0 && b >= 0 && a < NX && b < NZ && raw[a + b * NX] > top) top = raw[a + b * NX];
+      }
+      tops[x + z * NX] = top;
+    }
+  };
+  const topAt = (x, z) => {
+    if (!tops) return -Infinity;
+    const cx = Math.floor((x - X0) / CELL), cz = Math.floor((z - Z0) / CELL);
+    return cx < 0 || cz < 0 || cx >= NX || cz >= NZ ? -Infinity : tops[cx + cz * NX];
+  };
+  const pose = { yaw: 0, y: 0, sx: 1, sy: 1 };
+  // The casting's top at a world point about the plinth's centre (x, z from it), or -Infinity.
+  const worldTop = (x, z) => {
+    const c = Math.cos(pose.yaw), s = Math.sin(pose.yaw);
+    const h = topAt((x * c - z * s) / pose.sx, (x * s + z * c) / pose.sx);
+    return h === -Infinity ? h : pose.y + h * pose.sy;
+  };
+  BL.pokerBull = { build, survey, topAt, worldTop, pose, surface, detail };
 })();

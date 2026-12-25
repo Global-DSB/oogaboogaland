@@ -498,7 +498,8 @@
   // groundAt(x, z) is the walking surface; walkable(fromX, fromZ, toX, toZ, y, height),
   // when given, is the scene's own swept test, the one its Oogas walk by, and bounds
   // every step the Agent takes. A walk is a list of { x, z } waypoints.
-  const create = ({ groundAt, walkable = null, form = "ape", x = 0, z = 0, heading = 0, managed = false, scale = 1, coatClip = null, suitClip = null, suitColor = 0, groundPlaneAt = null, torsoClearAt = null }) => {
+  // `turnRate` caps how fast it turns on one, in radians a second.
+  const create = ({ groundAt, walkable = null, form = "ape", x = 0, z = 0, heading = 0, managed = false, scale = 1, turnRate = Infinity, coatClip = null, suitClip = null, suitColor = 0, groundPlaneAt = null, torsoClearAt = null }) => {
     const geos = geometries();
     const suitGeos = suitClip ? suitGeometries(suitColor % SUITS.length) : null;
     const root = createNode({ position: { x, y: groundAt(x, z), z }, rotation: { x: 0, y: heading, z: 0 }, scale: { x: scale, y: scale, z: scale } });
@@ -565,7 +566,7 @@
       pace: null, driven: false, walkStyle: "knuckle", inX: 0, inZ: 0, inRun: false,
       vy: 0, air: false, jumps: 0, revealFor: 0, pound: 0, chewing: 0, biped: false, lounge: "", hipHeight: HIP,
       poundCharge: 0, takeoff: 0, landing: 0, crouch: 0, roll: 0, rollBlend: 0, rollAngle: 0, rollTarget: 0, rollSide: 0,
-      smash: false, dragging: false, throwProgress: 0, hipOffsetZ: 0, sideAngle: 0, swim: 0, swimBlend: 0,
+      smash: false, dragging: false, hugging: false, headYaw: 0, headPitch: 0, throwProgress: 0, hipOffsetZ: 0, sideAngle: 0, swim: 0, swimBlend: 0,
       climb: 0, climbBlend: 0, climbPose: NaN, climbStride: 0, climbDirection: 0, climbSide: 0,
       climbMove: 0, climbLean: 0, climbApproach: 0, haul: NaN, haulTop: 0,
       groom: 0, groomBlend: 0, groomSide: 1, groomTime: 0, sitLook: 0, sitShift: 0,
@@ -600,6 +601,7 @@
         ? coatClip[name][next] : state.suitSplit && SUIT_PART[name] ? suitClip[name][next]
           : state.lab && name === "torso" ? geos.labTorso
             : state.lab && (name === "armR" || name === "armL") ? geos.labArm
+              : state.stool && SUIT_PART[name] === "leg" ? suitGeometries(0).seat
               : state.suit && SUIT_PART[name] ? suitGeos[state.seatLegs && SUIT_PART[name] === "leg" ? "seat" : SUIT_PART[name]]
                 : geos[managed && name === "head" ? "feedingHead" : name][next];
       if (coatParts) coatParts.torso.visible = coatParts.armR.visible = coatParts.armL.visible = state.coatSplit;
@@ -729,7 +731,7 @@
         return;
       }
       const want = Math.atan2(dx, dz), turn = Math.atan2(Math.sin(want - state.heading), Math.cos(want - state.heading));
-      state.heading += turn * (1 - Math.exp(-6 * dt));
+      state.heading += clamp(turn * (1 - Math.exp(-6 * dt)), -turnRate * dt, turnRate * dt);
       state.gaitFor -= dt;
       if (state.gaitFor <= 0 && state.walkGait !== "gallop") {
         state.walkGait = Math.random() < 0.55 ? "knuckle" : "hunch";
@@ -886,7 +888,7 @@
         // rear feet beneath it while the front knuckles reach the higher pad.
         legAngle -= groundPitch;
         // Sitting swings the straight legs forward until the bent seated legs take over, level under the desk.
-        if (seat > 0) legAngle = state.seatLegs ? 0 : -seat;
+        if (state.seatLegs) legAngle = 0; else if (seat > 0) legAngle = -seat;
         limb(leg, legAngle, dt, managed && state.landing > 0 ? 32 : 18);
         if (managed && state.dragging && l.side > 0) {
           // The left hand keeps its grip as it swings the Ooga from behind
@@ -1244,7 +1246,8 @@
         suit = !plain && !!(motion && motion.office);
       }
       const seat = suit && !suitSplit && motion ? clamp(motion.officeSeat || 0, 0, 1) : 0;
-      const seatLegs = seat > 0.5;
+      state.stool = lounge === "sit" && !!motion?.stool;
+      const seatLegs = seat > 0.5 || state.stool;
       const labChanged = state.lab !== lab, coatChanged = state.coatSplit !== coatSplit;
       if (labChanged || coatChanged || state.suit !== suit || state.suitSplit !== suitSplit || state.seatLegs !== seatLegs) {
         state.lab = lab; state.coatSplit = coatSplit;
@@ -1312,11 +1315,14 @@
       if (motion && Number.isFinite(motion.groomPhase)) state.groomTime = motion.groomPhase;
       state.smash = !!(motion && motion.smash && !state.roll);
       state.dragging = !!(motion && motion.dragging);
+      state.hugging = !state.dragging && !!(motion && motion.hugging);
+      state.headYaw = motion && Number.isFinite(motion.headYaw) ? motion.headYaw : 0;
+      state.headPitch = motion && Number.isFinite(motion.headPitch) ? motion.headPitch : 0;
       state.throwProgress = state.dragging ? clamp(motion.throwProgress || 0, 0, 1) : 0;
       if (state.dragging) { state.labWork = ""; state.pound = state.beat = 0; }
       state.lounge = !airborne && state.speed <= 0.1 && (lounge === "sit" || lounge === "back" || lounge === "left" || lounge === "right"
         || lounge === "lean-left" || lounge === "lean-right" || lounge === "lean-back") ? lounge : "";
-      if (state.dragging) state.lounge = "";
+      if (state.dragging || state.hugging) state.lounge = "";
       if (state.roll > 0 || airborne || state.climb > 0) state.lounge = "";
       if (state.lounge || state.roll > 0 || airborne && !state.smash || state.climb > 0) state.pound = state.beat = state.chewing = 0;
       if (state.speed > 0.1 || airborne) state.beat = 0;
@@ -1748,7 +1754,7 @@
       // a rigid piece on a new bone at `place`, on the old `oldPart` at `old`
       piece: (bone, geometry, place, oldPart, old) => fitted ? fitted.piece(bone, geometry, place) : oldOn(parts[oldPart], geometry, old),
       // an elbow bent over the pose (the new body's alone)
-      bend: (hand, angle) => { if (fitted) fitted.bend(hand, angle); },
+      bend: (hand, angle, twist = 0, shoulder = 0) => { if (fitted) fitted.bend(hand, angle, twist, shoulder); },
       get fitted() { return !!fitted; }
     };
     const agent = {

@@ -15,13 +15,51 @@ A good test for an idea: what does a visitor understand, or get to do, that they
 could not before? If the honest answer is "they see my project", it belongs
 somewhere else.
 
+## Who is a contributor
+
+Anyone can make an Ooga and play. You become a **contributor** when something
+you did makes one of the [OogaBoogaX](https://github.com/OogaBoogaX) projects
+better. Any one of these is enough, in any of its repositories, EntropyLab and
+the rest as much as this one:
+
+| Way in | When it counts | How you are added |
+| --- | --- | --- |
+| **Change something**: code, a fix, docs, a test, art or sound | Your pull request is merged | Automatically |
+| **Report something** that gets fixed or built | A merged pull request closes your issue, whoever wrote it | Automatically, when GitHub links the two (`Fixes #123`) |
+| **Design something** | A maintainer approves your proposal for building, in writing on its issue | By a maintainer |
+| **Work with somebody** on their pull request | It is merged with you credited as co-author | By a maintainer |
+| **Report a security problem** privately ([SECURITY.md](SECURITY.md)) | It leads to a fix and you ask for credit; otherwise it stays private | By a maintainer |
+
+You do not need to write code: a clear bug report is one of the quickest ways in.
+Already counted once? You stay a contributor. Automated accounts don’t receive
+Oogas or contributor credit. People can still contribute using AI tools.
+
+**What does not count on its own:** making your Ooga or changing its look, even
+in a merged pull request; a pull request that is open or was closed unmerged; an
+issue nobody acted on; comments, reviews and donations. None of it is wasted.
+An open pull request counts the day it merges.
+
+**What contributors get.** Your Ooga is listed under Contributing Oogas and
+lives on the island when you are away: clanking within an hour of your last
+activity, chilling within a day, asleep after that, and away after 30 days
+without any. Everyone else keeps their Ooga and can play, and is on the island
+while they do.
+
+New contributors appear after the next merge to this repository and the deploy
+that follows it. If you think you should be listed and are not, open an issue
+here with a link to the work.
+
 ## Go ahead
 
 No permission needed. Open a draft PR.
 
-- **Your own Ooga.** [docs/make-your-ooga.md](docs/make-your-ooga.md) is the
-  whole path: your Ooga lives in a repository of your own, and the one small
-  file that joins you to the cast merges automatically.
+- **Your own Ooga.** With [open joining](docs/open-joining.md), sign in and
+  play. Publish your design in your own public `ooga` repository. If joining
+  is closed and you have no cast entry, send only the joining file in a PR.
+  [Make your Ooga](docs/make-your-ooga.md) walks you through both paths.
+- **Your own bedroom.** Claim and customize it with existing supported
+  room settings and layouts in your own repository or the in-game editor.
+  No OBL PR is needed. Follow the [personal bedroom rules](docs/personal-bedroom-rules.md).
 - **Bug fixes**, with what was wrong and how to see it.
 - **Performance and accessibility fixes** that leave behaviour as it was.
 - **Corrections to docs.**
@@ -48,6 +86,8 @@ contributor's thumbs-up, or a comment from an automated reviewer.
   what you can prepare now. An idea that needs a tab to *do* something often
   fits better as a place in the world, such as a Timechain Sphere room; say so
   in the issue and a maintainer will help find its home.
+- **New shared bedroom capabilities:** new room formats, interaction types,
+  collision or access rules. See the [personal bedroom rules](docs/personal-bedroom-rules.md).
 - **Anything on the backend:** Worker routes, Durable Objects, storage, paid
   APIs, secrets. These cost money to run and someone has to operate them.
 - **Anything that reaches outside the page:** a new network origin, a
@@ -71,7 +111,7 @@ idea belongs, say so in the issue.
 - **Frameworks, TypeScript, bundlers, npm dependencies, external scripts or
   fonts.** The page is dependency-free on purpose.
 - **Analytics, tracking or collecting anything about visitors** beyond what
-  [AGENTS.md](AGENTS.md)'s Privacy section already allows.
+  [docs/privacy.md](docs/privacy.md) already allows.
 - **Weakened or skipped checks** to get a change through.
 - **Rebuilding a closed proposal** (see below).
 - **Promotion** that a maintainer has not explicitly allowed (next section).
@@ -98,7 +138,9 @@ Bitcoin and where you think it sits.
 ## Rights to what you submit
 
 Everything merged is given to the public domain under
-[The Ooga Booga License](LICENSE). Submit only what you made yourself, or what
+[The Ooga Booga License](LICENSE), except artwork that [CREDITS.md](CREDITS.md)
+lists as reserved by its owner, an exception only a maintainer can allow. Do not
+reuse that artwork without the owner's approval. Submit only what you made yourself, or what
 is licensed to allow that, and name the licence in the PR. That covers code,
 art, fonts, music, recordings and voices. Do not submit someone's voice, music
 or likeness without their permission.
@@ -110,8 +152,13 @@ or likeness without their permission.
 - **You answer for your PR.** Most code here is written with AI agents, and
   that is welcome. Read your own diff, run the change, and answer review
   yourself. "The agent did it" is not an explanation.
-- **Maintainers decide and merge.** A maintainer plays every change before it
-  merges, so custom work can take days and rounds of notes. Automated reviews
+- **Your agent stays with the PR.** It watches for the review and fixes what it
+  finds without being asked, until the PR merges.
+  [docs/pull-requests.md](docs/pull-requests.md) is the whole path, from issue
+  to production.
+- **Maintainers decide and merge.** Eligible character-only PRs can queue after a
+  clean Watchtower review and passing checks. For other community PRs,
+  a maintainer plays the change before it merges. Automated reviews
   (they sign themselves Watchtower) point things out; they are not approval,
   and neither is another contributor's.
 - **A no is about the idea, not about you.** Do not answer it by building the
@@ -130,13 +177,12 @@ Update the PR you have instead of opening another for the same change. Keep it
 a draft until it is finished, as the [README](README.md#contributing) describes.
 The PR form and the **Proposal** issue form ask for what a maintainer needs.
 
-Your own Ooga is the same: finish it on your machine in the character studio and
-send it once. It goes to your own `ooga-characters` repository, and later changes
-go there too, with no PR. The PR that joins you to the cast is one small file;
-the bot closes it when it takes the file, and at most three a day are taken. A
-whole character file sent without a repository still works: each new version of
-a custom Ooga restarts a 24-hour wait before review
-([make-your-ooga.md](docs/make-your-ooga.md), section 8).
+Publish a new custom Ooga and its updates in your own public `ooga`
+repository. With open joining, sign in with GitHub to play, even without a
+custom look. Where joining is closed, only a small joining file goes in a PR.
+This includes Oogas already in the cast: a player's PR that changes one is
+turned away with a prompt for moving it. Only maintainers change them
+[here](docs/character-bundles.md).
 
 ## When a PR is closed
 

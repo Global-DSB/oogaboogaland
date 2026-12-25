@@ -27,7 +27,7 @@ Each kind and venue is one Durable Object, `GAMES.idFromName("<kind>:<venue>:v<v
 The ghost hunt is kind `ghost-hunt` at the venue `arena`: one arena, one hunt at a time, as the arcade has. More arenas
 or private hunts would be more venues, or match tickets a matchmaker signs; neither exists yet.
 
-The island's world is kind `island` at the venue `main` (`docs/island-world.md`). Every signed-in page on the island can follow it, it runs while one does, and it keeps no record: its `save` gives null, and the host writes nothing for a kind that has nothing stored.
+The island's world is kind `island` at the venue `crew` (`docs/island-world.md`). Every signed-in page on the island can follow it. It never runs on the host's timer: the alarm wakes it about once a minute while a page follows (`wakeAt`), and its object sleeps between. Its older venue, `main`, is closed (`closedVenues`): a page from before the change is kicked with `closed` by the Worker itself (`closed-game.js`), and runs its own world.
 
 A kind, in `games.js`:
 
@@ -38,7 +38,7 @@ A kind, in `games.js`:
 | `limits` | `sockets` an instance takes, `chars` a message may be |
 | `buckets`, `bucketOf(t)` | each message type's token bucket (`rate` a second, `burst`) |
 | `parse(message)` | a page's message as the kind reads it: false closes the socket, null ignores the message |
-| `create(now, env, name)` | one instance's game (`env`, the Worker's bindings, for a kind that reads a feed; `name`, the object's, for a kind with several venues): `join`, `leave`, `message` (true when the state should go out now), `step(now)` (true on a change), `running`, `state`, `motion(frame, now)`, `save` (null once it has run down), `restore(data, now)`, and optionally `nextTickIn(now)` (ms to its next tick, in place of `tickMs`; at most two ticks), `stateFor(p, now)`, `accountWrites()`, `forget(id, now)`, `summary(now)`, `wakeAt(now)` (a moment the game must reach while nobody follows it, or 0; the host's alarm wakes it then to `step`) and `inspect()` (below) |
+| `create(now, env, name)` | one instance's game (`env`, the Worker's bindings, for a kind that reads a feed; `name`, the object's, for a kind with several venues): `join`, `leave`, `message` (true when the state should go out now), `step(now)` (true on a change), `running`, `state`, `motion(frame, now)`, `save` (null once it has run down), `restore(data, now)`, and optionally `nextTickIn(now)` (ms to its next tick, in place of `tickMs`; at most two ticks), `stateFor(p, now)`, `accountWrites()`, `forget(id, now)`, `summary(now)`, `wakeAt(now)` (a moment the game must reach while it is not running, or 0; the host's alarm wakes it then to `step`) and `inspect()` (below) |
 | `watchers` | optional: a page with no session may follow, as a watcher (below) |
 | `accounts` | optional: the host keeps a record per account for the game (below) |
 | `lobby` | optional: the Worker serves every venue's `summary` at `/api/games/<kind>` (below) |
@@ -68,11 +68,12 @@ A kind, in `games.js`:
 - **One per account.** A newer socket kicks the older with `replaced`; past `limits.sockets` a socket is kicked
   `full`.
 - **Messages.** A page sends JSON text of at most `limits.chars`. Anything else, or anything `parse` refuses, closes
-  the socket with 4400. Each message type spends its own bucket (protocol.js `takeToken`).
+  the socket with 4400. Each message type spends its own bucket (protocol.js `takeToken`). A socket
+  sending far more than a page does is kicked with `flood`, and its account refused for a minute (`flooding`).
 - **The tick.** A setTimeout chain runs only while the game says it runs, at most four of its fixed steps a call. An
   idle instance has no timer and hibernates, billed only while awake. It comes every `tickMs`, unless the game asks
-  for its next one (`nextTickIn`): the island's world does, so each frame goes out just as its world finishes a step;
-  the ghost hunt does not, and ticks as it always has.
+  for its next one (`nextTickIn`): a poker table does; the ghost hunt does not, and ticks as it always has. The
+  island's world never runs, and lives by the alarm alone (`wakeAt`).
 - **Handing on.** A game's `message` may answer `{ relay }` instead of `true`: the host then sends
   `{ t: "r", id, m: relay }` to every other socket of the instance, nothing kept and no state sent. The page's link
   hands each to its `relay(id, m)` (`gameNet.open`'s option).
@@ -115,8 +116,10 @@ A kind, in `games.js`:
 The page's side is `src/js/game-net.js`:
 
 - **Opening.** `gameNet.open(kind, venue, { state, motion })` gives a link.
-- **Staying connected.** The link reconnects with net.js's backoff, lets go after five minutes hidden (unless `keep()`
-  says the player is in a live game, as one seated and playing at a poker table is), and comes back when the tab is shown.
+- **Staying connected.** The link reconnects with net.js's backoff, lets go once net.js finds the tab idle, shown or hidden
+  (unless `keep()` says the player is in a live game, as one seated and playing at a poker table is; it is asked again
+  each minute, so a player since sat out or done lets go then), and comes back at
+  the next input or when the tab is looked at again.
 - **Clock.** It keeps the server's clock from the fastest trip's stamp (`serverNow`, good once `synced`).
 - **Sending and stopping.** It sends JSON text. A kick stops it for good and says why (`refused`).
 
@@ -195,9 +198,16 @@ that length only for aiming the monkeys and tests the round's whole reach, throu
 ## Valhodl (the Byzantine Keep)
 
 `worker/src/games/keep.js` hosts a land rather than a match: kind `keep` at the venue `keep`, one object
-(`keep:keep:v1`) holding Valhodl's (the Byzantine Keep's) quest state. It runs `src/js/keep-rules.js` unchanged.
+(`keep:keep:v1`) holding Valhodl's (the Byzantine Keep's) ships, enemies, ShipWars and FUD Island's runs.
 
-- **Messages.** `act { id, part }` works one part of a puzzle; `here` says a page is still in the land, once a minute.
+- **Messages.** `here` says a page is still in the land, every four minutes.
+- **When it ticks.** Only while something in the land is live (`running`): somebody at a helm or an oar, or the raiders
+  still awake after (20 s, or one going down); a gun manned; a player within 160 m of a shared enemy, or one fallen
+  and due back; a ShipWars lobby or match, or anyone within 100 m of its dock; anybody in FUD Island's lobby or a run
+  of it; or a ship's row not yet saved, which its last tick saves. Otherwise it has no timer and may hibernate with its sockets open, which clears its memory: the
+  ships and the raiders (where each lies, its hull and how long sunk, `sea` in the record) come back from the record,
+  the sea's, land's and ShipWars' events number on from the clock so a page never passes one over, and a page whose
+  level the state lacks says its level and weapon again (a joiner's arrival sends that state to everyone).
 - **What players do, handed on.** `ship { k, x, z, yaw, v, hp, max, sink, helm, use }` (a player's own ship or rowboat,
   `k` its kind, `small`, `large`, `galleon` or `row`; `{ k, off: 1 }` once she is gone), `gun { o, k, g }` (the gun
   `g` of player `o`'s ship of kind `k` they man, `{ off: 1 }` letting go), `mend { o, k, n }` (a crewmate's point of
@@ -210,29 +220,30 @@ that length only for aiming the monkeys and tests the round's whole reach, throu
 - **The ships kept.** One ship and one rowboat a player, at most 80 in all, kept by `owner:kind` past their owner's page
   closing, for `TTL` (an hour) from their owner's last `helm` or `use`, checked as the land ticks and as a player
   joins, never on a timer. They are saved with the record, and the kind's `keepMs` (an hour, in place of
-  `RESUME_MS`) keeps that record and its sweep's alarm for as long; a restart picks the ships up within their hour,
-  the quest's open passages only within 10 minutes of the last save (`RULES_MS`, `restore(data, now, at)`). Limits: 320
+  `RESUME_MS`) keeps that record and its sweep's alarm for as long; a restart picks the ships up within their hour. Limits: 320
   characters a message; `ship` 24 a second, `gun` 2, `mend` 1, `shot` 12, `arm` 1, `atk` 10.
-- **The enemy ships.** While anyone is in the land (`running`: every player who joined or has been heard from), it
+- **The enemy ships.** While anybody is afloat, and for 20 s after, it
   ticks every 100 ms and runs the raiders of no quest (`src/js/keep-sea-sim.js`, pure and seeded, imported
   unchanged), sending them in the state every other tick (`sea`: a row a raider, x, z, yaw, speed, hull, sinking and
   hunting, and the latest 16 events, each numbered: `fire` a ball's start and velocity, `sink` the raider and the
   player whose own gun sank her, `back` one returned). Their marks are the ships and rowboats somebody steers or rows
   (`helm`). A page's hit is `hit { r, n, mine }`. With nobody
-  in the land it has no timer and sleeps; about 1% of a CPU while it runs.
-- **The land enemies.** On the same tick it runs Cold Storj's, Shards' and the arena's enemies (`src/js/keep-foes-sim.js`,
-  pure and seeded, imported unchanged: 49 in `posts()`'s order; the islet's skeletons, the dragon and the keep's halls
+  afloat they sleep where they lie (`asleep`); a sunk one's time to return waits too. A hit while they sleep sends the
+  state round and saves it at once, and pages keep the object's last rows for as long as their link is live, so a
+  shore cannon's hit is always the object's to take.
+- **The land enemies.** On the same tick it runs Shards' and Outpost Island's enemies (`src/js/keep-foes-sim.js`,
+  pure and seeded, imported unchanged: 31 in `posts()`'s order; the islet's skeletons, the dragon and the keep's halls
   stay each page's own), sending in the state those within 160 m of a player and the fallen (`land`: a row an enemy,
   f, x, z, y, yaw, speed, swing, cut, health, dead, whom it hunts and leaping or grabbing, and the latest 24 events:
   `leap` from and to, `grab` whom a wolf took, `shot` the point fired at, `die` whose blow brought it down, `home`).
-  Their marks are the players on foot in the yard (`pos { x, y, z }` four times a second, `{ off: 1 }`, forgotten 3 s
+  Their marks are the players on foot in the yard (`pos { x, y, z }` four times a second within 180 m of an enemy's post, near the ShipWars dock or in a
+  match, else one `{ off: 1 }`; forgotten 3 s
   after the last). Each page works out what lands on its own visitor from what it shows (a swing coming down, a leap's
   landing, a shot's flight); a page's blow is `fhit { f, n, push, dx, dz, hold, ash, mine }`, at most 64 a blow,
   bounded rather than proven. Limits: `pos` 6 a second, `fhit` 20.
-- **What is kept.** While anything has been touched, each change and each `here` saves the rules' snapshot, so the
-  land keeps its open passages while anyone is there and for 10 minutes after the last has gone. `here` also sends
-  the state round again, which puts a page right after the object restarted under it. With the ships, the record
-  names their owners' accounts and display names, for an hour from each ship's last use.
+- **What is kept.** While any ship lies in the land or a raider has stirred, each change and each `here` saves the
+  record. `here` also sends the state round again, which puts a page right after the object restarted under it. With
+  the ships, the record names their owners' accounts and display names, for an hour from each ship's last use.
 - **ShipWars.** On the same tick it runs the faction sea battle of the ShipWars dock (`src/js/keep-shipwars.js`,
   pure and seeded, imported unchanged). Its lobby is whoever's `pos` stands in a zone on the dock; a page sends
   `swready { on }`, and in a match `swship { s, x, z, yaw, v }` (a captain's ship), `swhit { s, n }` (a ball that met
@@ -245,6 +256,39 @@ that length only for aiming the monkeys and tests the round's whole reach, throu
   player gone in the countdown is out of the match. A `ship` may carry `sm`, the seconds its page's smoke screen still
   hides it, and the raiders do not fire on it meanwhile. While a match runs the raiders keep out of its arena. Nothing of a match is saved with the
   record: a restart mid-match ends it.
+- **FUD Island's runs.** On the same tick it runs FUD Island (`src/js/keep-fud.js` over the stages and numbers of
+  `src/js/keep-fud-stages.js`, both pure and imported unchanged): parties of 1 to 4 playing its stages in order, each
+  party in a row of rooms of its own in the keep's halls (a slot, six at once), so parties never meet.
+  - **Where players stand.** A page in the lobby or a run sends `fudpos { x, z }` in the halls' coordinates about five
+    times a second, and one `{ off: 1 }` once it is in neither; a stand is forgotten 3 s after the last, and a member
+    not heard from for 20 s has left their run.
+  - **The lobby.** Whoever stands on the marker is listed in the order they came, the first four the party and any
+    more told it is full; `fudready { on }`. With the whole party ready a 3 s count runs and the run starts in the
+    lowest free slot, or waits for one. It fixes the run's enemy level from its members' levels as the object has
+    them (`lv`): 0.6 of their average and 0.4 of their highest, the nearest of levels 1 to 7; and its size, which
+    multiplies enemy counts and rates (1, 1.5, 2, 2.5) whoever leaves later.
+  - **A stage.** `enter` until every member stands in its room and 3 s more; `play` while its script runs (waves of
+    bankers; obituaries of gravediggers with tombstones named 1.5 s before they land) and its enemies hunt the members
+    still standing; `pass` once the script is done, when the enemies go, the stage's experience is said and the
+    gathering circle fills over 3 s while every member stands in it; `open` once it is full, when each page sends
+    `fudthrough` as its player walks into the exit, and all through begins the next stage or, after the last, ends the
+    run (`done`, with the run's experience; the reward chamber and the Galleon's unlock are to hang there).
+  - **Frozen and revived.** A page whose player's health runs out in `play` sends `fuddown`; a teammate still standing
+    sends `fudrevive { id, on }` while they hold it, which counts only within 2.2 m of where the frozen one fell and
+    frees them after 3 s at half their health. Everyone frozen at once fails the stage: each answers `fudretry` or
+    `fudleave`, and the stage starts again whole once all who remain have asked to, or after 15 s.
+  - **Its enemies.** One `keep-foes-sim.js` sim a stage of a run, made with that stage's own enemies and room
+    (`create({ posts, world })`), in the halls' coordinates; a blow is `fudhit { f, n, push, dx, dz, hold, ash, mine }`,
+    bounded as `fhit` is, and reaches only the sender's own run. What lands on a player, a tombstone and a
+    gravedigger's dirt among it, is each page's to work out, as for the land's enemies.
+  - **What each page gets.** The state is each page's own (`stateFor`): the land's, and `fud: { lobby, run }`, the
+    lobby for everyone (`on`, `over`, `count`, `free`, `wait`) and `run` only for a member of it (its slot, stage,
+    state and clock, its members with their frozen, circle, doorway, retry and revive marks, the gathering circle,
+    the wave or obituary count, the stage's enemies and their rows, and the latest events of the run and of its
+    enemies), never another party's. The pages of one broadcast share the land's part, built once.
+  - **What is kept.** Nothing: a run lives in the object's memory, which a run under way keeps awake, and a restart
+    drops it, its party starting again from the lobby. Limits: `fudpos` 6 a second, `fudhit` 20, `fudrevive` 4,
+    `fudready` 2, the rest 1.
 - **One link for the whole land.** The yard and the keep's halls share the page's link to the object
   (scene-keep.js `BL.keepLink`): it stays open across the switch between them and both send `here`, so what has
   been opened is kept however long a visitor stays inside.
@@ -332,20 +376,33 @@ stack, owed }`) while the seat or an earlier sitting (`owed`) owes chips, a rest
 draws anew, and the alarm pays in what is left behind. The changes are the game's `jobs`,
 which the host runs in order (`game-host.js` `work`), trying again every 5 s while the database does not answer; a table
 nobody follows stands its players after two minutes, so their chips are free for another. Records from before players had a
-total are not carried over. The row also counts every free chip a player is given (`free`, migration
-`0017_poker_free_chips.sql`), and the chips button in the banner opens the ten highest totals less that
-count (`/api/poker-chips`, `poker-chips.js`). Each table says what
+total are not carried over. The row also counts every free chip a player is given and has not paid back (`free`, migration
+`0017_poker_free_chips.sql`): a player on their feet settles up (`settle`, answered as `you.settles` and `you.settled`),
+paying back as many as they hold, so their total and `free` fall together. The chips button in the banner opens everyone
+who has played, highest first, their totals less that count (`/api/poker-chips`, `poker-chips.js`). Each table says what
 its seats hold (`hold`) once a hand's result has been seen, so the board follows play without showing it early. A page shows
-a result just seen at its own seat at once (its chips less the free ones, `you.given`), marked as saving until the board has it, 30 s at most. A reload keeps the seat (the newer socket replaces the older); a player whose page
-has been gone 30 s stands at the next hand's start, their stack kept, and an NPC with the table's starting stack takes the chair,
-counting among a host's NPCs (one who asks to stand leaves it empty; the last person gone leaves the table to its
-own NPCs). DELETE /api/me drops the account's seat and record at every table, an NPC
-taking that chair too. A seated page that signs out plays on at a practice table built from the live one, every other
+a result just seen at its own seat at once (its chips less the free ones, `you.given`), marked as saving until the board has it, 30 s at most. A reload keeps the seat (the newer socket replaces the older). A player whose page
+has been gone 30 s (`AWAY_MS`) sits out once no hand has them in it, the chair held as if they had walked off (`dropped`,
+`heldUntil`) until ten minutes after their page went (`SIT_OUT_MS`), when they stand and are paid; a table nobody follows
+wakes once for that. Their page back before then, they are dealt in again from the next hand (`join`). One with no chips on
+the table, or alone in a private room, stands as before. A chair left stays open: no NPC takes it. DELETE /api/me drops the
+account's seat and record at every table.
+
+**Finding the chair again.** `GET /api/me` carries `seat { kind, venue, left }` (`left` in ms) while a poker or blackjack
+table keeps the account's chair with its page gone. The Worker (`game-summaries.js` `keptSeat`) reads the account's
+`poker_chips.play` and asks only the tables named there (`GameHost.seatKept`), so nobody else's sign-in wakes one, and a
+table out of reach, or slower than `KEPT_MS` (1.5 s), leaves `seat` out. A page that has pinged in the last 25 s (`SILENT_MS`) is still at the table and is not
+pulled to another tab; a chair its player walked off from by choice is left out too (their page kept its card). The page goes
+to the den for it (`held-seat.js`, `director.js`) and follows that table. A chair kept at a High Rollers table is also its
+player's pass back up, whatever chips they have left (`high-rollers.js` `qualifies`).
+ A seated page that signs out plays on at a practice table built from the live one, every other
 player an NPC holding their chips (scene-poker.js `toPractice`).
 
 **Recovery and settlement.** While a person is seated the table keeps a game record (`save`): the rules' whole state
 (`dump`: deck, position in it, board, bets, who has acted, the history), the people (seat, stack, time bank, standing,
-pending sit, their last `ack`), the open turn's clock with an NPC's decision and think time, and the next deal. A
+pending sit, their last `ack`), the open turn's clock with an NPC's decision and think time, and the next deal. A High
+Rollers table (`hr-p`) also keeps its mind's play counts (`src/js/poker-mind.js` `dump`): every NPC's, and a person's
+(by `u<account>`) only while they sit there; deleting the account erases theirs from the object and the record at once. A
 restarted object (every deploy) restores it (`restore`) and carries on the same hand: the clocks keep their deadlines,
 an NPC acts as it had decided, and an act already taken moved the version on, so its message replayed is refused. The
 kind is `durable`: the host writes the record and the accounts' records the game hands over in one storage put,
@@ -406,7 +463,7 @@ longer relays the hunt.
 
 ## Privacy
 
-The hosted DSB rescue keeps its world checkpoint indefinitely, including stray routes and generations, simulation time, and outstanding piles. It contains no account ownership. Its private `account:<id>` record keeps the adopted dog (id, name and breed), scoop count, migration status, last drop time, and the last command, sequence and result for reconnects. It has no inactivity expiry. Account deletion closes rescue admission, evicts the socket and erases the record. Same-zone peers receive the dog and its current pose under a session identifier. Companion poses live only in memory.
+The hosted DSB rescue keeps its world checkpoint indefinitely, including stray routes and generations, simulation time, and outstanding piles. It contains no account ownership. Its private `account:<id>` record keeps the adopted dog (id, name and breed), scoop count, migration status, last drop time, and the last command, sequence and result for reconnects. It has no inactivity expiry. Account deletion closes rescue admission, evicts the socket and erases the record. Same-zone peers receive the dog, its current pose and its jetpack fuel percentage or unequipped state under a session identifier. The private body label includes a hash of the host epoch, session generation and lowercase login. Peers can match it to a player on the room roster to display the same fuel level. The label, poses and fuel readings live only in memory.
 
 While a hunt runs, its object's storage holds the hunt as the rules snapshot it, which includes its players' numeric
 account ids. The record is deleted when the hunt ends. An alarm set with its first save deletes one left 10 minutes
@@ -422,8 +479,8 @@ after its last save. Watchers and the public lobby get seat labels, never a name
 
 ## Waterfront blackjack
 
-The seven `blackjack-1` through `blackjack-7` venues each run a server-owned game in
-`worker/src/games/blackjack.js`. The host checks bets and moves against the shared blackjack rules.
+The four public `blackjack-1` through `blackjack-4` venues each run a server-owned game in
+`worker/src/games/blackjack.js`. The host checks bets and moves against the shared blackjack rules. The hosts for former tables 5 through 7 remain addressable for existing sittings and account cleanup.
 Players buy in and cash out through poker’s D1 play-chip balance. Signed-out players can practice locally.
 
 A seated player can invite an online Ooga from Options when either neighbouring chair is open. The room sends the invitation
@@ -437,12 +494,22 @@ has sat longest; with nobody left it goes back to its defaults. Rules changed la
 dealt once everyone who can bet has, or when the time between hands is up. Someone who stands up mid-round and sits back
 down keeps their seat.
 
+A player whose page goes keeps the chair ten minutes, as at poker (above, Finding the chair again). Their bets and hand
+play out on the usual clocks; after 30 s (`AWAY_MS`) the seat is marked `held` with the time it is let go, which the page
+draws as their ghost with the time over it, and no round waits for its bet. Their page back, they sit there again. A chair
+with no chips or bets on it, or whose host never chose the rules, is let go at 30 s as before.
+
 Cards come from a shoe of six decks that carries over from hand to hand, its first card burned. Once the cut card (1.25 to
 1.75 decks from the back) is out, the hand is finished and a new shoe shuffled; betting stays open meanwhile, but nothing is
 dealt until the dealer's shuffle has played. Pages hear only the shoe's number, how many cards it holds and whether its cut
 card is out. A shoe played to its last card finishes the hand from the cards already played.
 
-Players can split pairs up to four hands and surrender their first two cards for half their bet. The dealer peeks under an ace or a ten before play, without offering insurance or even money. Two side bets, Perfect Pairs and 21+3, are each the table's minimum, settled with the round; a bet message's
+Players can split pairs up to four hands and surrender their first two cards for half their bet. With an ace up, every
+player is offered insurance (half their bet, 2 to 1) at once for `INSURE_MS` after the last card lands, closing as soon
+as all have answered with an `insure` message (`{ t: "insure", take }`); a player with blackjack is offered even money
+instead, and no answer declines. The dealer peeks under an ace once insurance closes, and under a ten before play. A
+bust, a blackjack, a surrender, the side bets and insurance are settled as soon as they are decided, the rest with the
+round. Two side bets, Perfect Pairs and 21+3, are each the table's minimum, settled on the first cards; a bet message's
 `sides` gives them (`[0, 0]` when left out, so older pages still bet).
 
 Voice works as at the poker tables: the room numbers the blackjack tables after them (8 to 14), so a seated player hears

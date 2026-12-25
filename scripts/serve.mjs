@@ -1,8 +1,9 @@
 // Builds and stages the site (scripts/site.mjs into untracked/site) and serves it locally; --watch rebuilds
 // on every change under src/, staging beside the site and swapping it in whole, so a page open meanwhile never
-// finds a file gone and a failed build leaves the last good site in place. Everything outside `/src/` uses Worker-style audio and picture assets, so
+// finds a file gone and a failed build leaves the last good site in place. Everything outside `/src/` uses the Worker’s shared assets, so
 // /rally answers from rally.html and an unknown path from 404.html; `/src/` is the unbundled source tree,
 // which gives DevTools real file names while the same flags apply to both.
+import { maxisRoom } from "./maxis-room.mjs";
 import { previewResponse } from "./preview-response.mjs";
 import { spawn } from "node:child_process";
 import { existsSync, readFileSync, renameSync, rmSync, statSync, watch } from "node:fs";
@@ -29,6 +30,7 @@ const TYPES = {
   ".png": "image/png",
   ".jpg": "image/jpeg",
   ".webp": "image/webp",
+  ".avif": "image/avif",
   ".mp3": "audio/mpeg",
   ".m4a": "audio/mp4",
   ".xml": "application/xml; charset=utf-8",
@@ -49,7 +51,7 @@ function rebuild() {
   }
   building = new Promise((resolve) => {
     const started = Date.now();
-    const child = spawn(process.execPath, [build, next, "--audio-assets", "--image-assets"], { cwd: root, stdio: "inherit" });
+    const child = spawn(process.execPath, [build, next], { cwd: root, stdio: "inherit" });
     child.on("exit", (code) => {
       if (code !== 0) {
         rmSync(next, { recursive: true, force: true });
@@ -147,6 +149,7 @@ async function lectureAudio(req, res, file, folder = "lectures", at = "lectures"
   }
 }
 
+const screening = process.argv.includes("--maxis") && host === "127.0.0.1" ? maxisRoom() : null;
 const server = createServer((req, res) => {
   // A malformed escape such as `/src/%` throws here; that is the request's fault, not the server's.
   let pathname;
@@ -154,6 +157,12 @@ const server = createServer((req, res) => {
     pathname = decodeURIComponent(new URL(req.url, "http://localhost").pathname);
   } catch {
     return send(res, 400, "bad request");
+  }
+  if (screening && pathname === "/__maxis") return void screening.serve(req, res);
+  if (screening && pathname === "/__maxis/capture.js") return serveFile(req, res, join(root, "scripts/maxis-capture.js"));
+  if (screening && pathname === "/maxis") {
+    res.writeHead(302, { Location: "/?debug=1&net=0&nosim=1&chain=0&pos=0&scene=dsb&interior=maxis-club&screening=1&view=maxis-ticket" });
+    return res.end();
   }
   if (pathname === "/api/repo-totems" || /^\/api\/totems\/[0-3]$/.test(pathname)) return void totemFeed(req, res, pathname);
   const lecture = lectureFile.exec(pathname);
@@ -189,11 +198,13 @@ server.listen(port, host, () => {
   console.log(`serving http://${host}:${port}/ (the staged site; try /rally) and http://${host}:${port}/src/ (sources)`);
   if (!watching) return;
   let timer = null;
-  // The build writes the cast's generated file itself (scripts/characters.mjs); watching it would rebuild forever.
-  // A change to the cast is a change under src/characters/, which is watched.
-  const generated = join("js", "characters.gen.js");
+  // Watch the character and equipment sources, skipping the files the build writes itself.
+  const generated = new Set([
+    "characters.gen.js", "equipment-hats.gen.js", "equipment-hat-data.gen.js",
+    "equipment-wardrobe.gen.js", "equipment-wardrobe-data.gen.js",
+  ].map(name => join("js", name)));
   watch(src, { recursive: true }, (_, file) => {
-    if (file === generated) return;
+    if (generated.has(file)) return;
     if (file) console.log(`changed ${file}`);
     clearTimeout(timer);
     timer = setTimeout(rebuild, 100);

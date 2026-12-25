@@ -1,0 +1,222 @@
+# Personal bedroom interior data
+
+This draft is for local design review. Keep the data outside the live
+manifest. The 2 KiB `main-room/room.json` format, editor, assignment and
+publication paths are unchanged. No new room is activated by these tools.
+
+## Approved follow-up design rules
+
+The [HQ 4 pilot feedback and maintainer direction](https://github.com/OogaBoogaX/oogaboogaland/pull/1822#issuecomment-8071261387)
+establish the following requirements for future versions of the shared
+format. They apply to all personal bedrooms, not just the first pilots.
+The switch, floor-art and grouped-turn changes are planned capabilities,
+**not accepted by the current checker or available in the live game yet**.
+The existing picture limit is unchanged.
+
+- **Light switches:** reserve clear access to the switches actually installed
+  by OBL, using their positions in the selected layout, including any
+  partition offsets. A personal asset cannot declare away or obstruct a
+  shared switch. When the installed layout is not known, keep the
+  conservative clearance checks.
+- **Floor art:** allow thin, flat, visual-only rugs and painted floor
+  decorations in walking areas. They must stay within the actual bedroom
+  boundary and leave the shared floor level, collision and safe walking and
+  exit paths unchanged. They cannot act as platforms or extensions of the
+  floor.
+- **Grouped turns:** allow related parts, such as a picture and its frame,
+  to turn together about one shared pivot. Check every part over the full
+  motion, including intermediate angles, against the actual room boundary,
+  shared fixtures, protected paths, seats and other obstructions. A
+  successful check of the start and end positions alone is insufficient.
+- **Pictures:** keep the existing per-picture and total pixel budgets
+  below until real phone performance measurements justify a change.
+  A clear static preview is not a performance test.
+
+The current schema and clearance checks remain the contract for submitted
+data until these capabilities are implemented and reviewed. Use the
+existing checks to prepare a detached preview. Do not weaken a check or
+publish a new asset just to make a prototype pass. Keep reserved rooms
+out of ordinary claims; a successful preview in a different shell is not
+proof of fit in a reserved room or permission to claim it. Check the
+actual destination and test walking and occupancy separately from render
+success.
+
+## Try a design
+
+Keep the design, artwork and optional builder in your own repository.
+Only its author runs the builder. From an OBL checkout, inspect the
+resulting UTF-8 JSON locally.
+
+```sh
+node scripts/room-format.mjs /path/to/room-data.json
+```
+
+A successful report lists the cost and proposed interactions. An error
+names the first field to fix. Every report says `activation: false`.
+This checks structure and preliminary budgets only. It cannot certify
+that a design fits a door or is safe to render. No personal script, URL,
+HTML, permission, door identifier or network action is part of this format.
+
+## Check a destination and preview the room
+
+Build the game and Worker data as for the [room editor preview](character-repos.md#preparing-a-room-change).
+With Chrome available, choose an ordinary bedroom key and a new directory.
+
+```sh
+node scripts/interior-preview.mjs HQ-13 /path/to/room-data.json untracked/study
+```
+
+The tool reads the door from the built island and checks it against the
+Worker's eligible bedrooms. It uses the plain shell and default bed. It
+does not look up who owns the room or load anyone's live furnishings.
+
+- `scripts/room-geometry.mjs` checks all transformed vertices, even those
+  hidden or unused, against the room. It limits the sum of vertex and
+  index counts across instances to 400,000. It checks each face and the
+  full arc of each proposed turn against the entry, walking path, switches,
+  window, bed and exits. At most one turn per node is allowed.
+- Look in `review.json` for the part or anchor and the space it touches.
+  The checks use conservative boxes. One part can raise several flags.
+  For a design with clearance flags, the tool exits with status 1 and
+  does not render. Change the source and check again at the intended door.
+- On a clear result, `scripts/room-canvas.mjs` draws the design in the
+  same detached editor as the existing layout preview. Compare
+  `day.png` and `night.png` for the two part brightness settings under
+  fixed editor lighting. Water stays still. For a turning part, check
+  `turn-half.png` and `turn.png`. Each `seat-<id>.png` shows a generic
+  Ooga on one anchor. `feed.png` shows the local response after one second.
+  `motion.png` samples the first decoration at a quarter of its period.
+
+For a short silent clip, use `--animate` to record just the detached
+editor canvas to `actions.webm` in Chrome. It shows the first seat, all
+turns, local feeding and decorative movement together. No microphone,
+camera or screen capture is requested. For reduced motion use
+`--reduced-motion` instead. This omits the clip, intermediate angle and
+decorative sway. The final turned view and a static feed response remain.
+
+```sh
+node scripts/interior-preview.mjs --animate HQ-13 /path/to/room-data.json untracked/actions
+node scripts/interior-preview.mjs --reduced-motion HQ-13 /path/to/room-data.json untracked/still
+```
+
+These views cannot certify playability. Actions are sampled from within
+reach. They do not simulate multiplayer occupancy, collisions between
+furnishings, partitions or custom bed positions. The preview never grants
+access or activates a room.
+
+## The document
+
+Use `format` equal to `"obl-interior-1"`, a plain `name` (1–64 UTF-16
+units), `frame`, `pictures`, `geometries`, `nodes` and `interactions`.
+Only `bed` and `motions` are optional. Unknown fields fail. Use empty lists for absent
+pictures and interactions. These limits are for prototype review, not
+production entitlements.
+
+- The frame is `{"width":7.5,"depth":9,"height":4.25}` in metres. Origin
+  is floor centre. Positive x points to the bed, y up and z toward the
+  window. The actual assigned boundary always takes precedence. Passage,
+  floor level, door, window and partitions belong to OBL.
+- Maximum 2 MiB of JSON, 96 geometries, 1–96 nodes, 40,000 stored vertices,
+  30,000 stored faces and 60,000 triangles after instancing. Count even
+  hidden nodes and the bed decoration. Each polygon costs its size minus two.
+- Use up to 16 pictures with integer `width` and `height` of 1–256,
+  65,536 pixels total. `channels` is 3 (RGB) or 4 (RGBA). `pixels` is
+  the matching byte array, row major, top first.
+- Arrays below and pixel bytes use canonical padded base64, little-endian.
+  All indices start at zero. Numbers must be finite.
+
+### Meshes
+
+Use the existing Ooga mesh representation. No personal shaders or textures
+from another site.
+
+| Required field | Element type | Contents |
+| --- | --- | --- |
+| verts | Float32 | xyz triples in mesh space, each coordinate within ±16 m |
+| sizes | Uint8 | One vertex count per face, 3–64 |
+| index | Uint32 | Vertex indices in face order, exactly the sum of sizes |
+| colors | Uint8 | One RGB triple per face |
+| emissive | Float64 | One value per face, −1 for ordinary shading or 0–1 |
+
+Optional material hints are boolean `smooth`, `castShadow`, `water`,
+`glass` from 0 to 1, `beam` from 0 to 8, and `picture`. A picture has
+an `image` index, a `rect` array of x, y, positive width and positive
+height (each within ±16), and optional `add` from 0 to 1.
+
+### Parts
+
+Each node has a unique `name`, `place` equal to `"room"`, a `geometry`
+index, `position`, `rotation` and `scale` triples, and `day` and `night`
+brightnesses in 0–1. Optional `visible` is boolean. Use local scale
+(positive, up to 16), rotation as x, y, z angles in radians (within ±8, applied in the
+engine’s Z, X, Y order), then
+translation (within ±16 m). There is no parent graph. Optional `bed`
+takes a decoration geometry index and `mattress` equal to `"plain"`.
+Its frame is the existing OBL bed. The island defines sleep and wake.
+
+### Decorative motion
+
+Optionally add up to 16 entries to `motions`. Each names a different
+part. For example, this makes a decoration float 8 cm above and below
+its resting point every six seconds.
+
+```json
+{"kind":"sway","node":"float","move":[0,0.08,0],"period":6}
+```
+
+Use a period of 2–60 seconds and three offsets of at most 0.5 m each
+in room coordinates. The clearance check covers the full travel in
+both directions, including every angle of a simultaneous turn, even
+with reduced motion. Seat reservations may not overlap one another
+or intersect moving parts.
+
+### Local interactions
+
+Up to 16 anchors, each with a unique `id`, a `kind` and an `at` xyz
+point in the nominal frame. IDs and node names are 1–40 lowercase ASCII
+letters, digits or hyphens starting with a letter. These are requests for
+shared behavior. They confer no ability to move or occupy anything.
+
+| Kind | Other fields | Meaning |
+| --- | --- | --- |
+| seat | yaw | One proposed seat facing an absolute heading |
+| turn | node, yaw | Turn a named part about its local vertical axis by this angle |
+| feed | reach, eaters, treats, label, hint, seenBy | Local visual response only |
+
+Yaw is in radians from −π to π. Feeding has reach 0.1–2 m, one to
+16 distinct node names in each disjoint group, label `FEED`, a plain
+hint of 1–80 UTF-16 units and `seenBy` equal to `"self"`. No media,
+persistent state, rewards or player messages.
+
+Start eaters visible and treats hidden. Each target belongs to only one
+feeding request. The treat appears and the eater brightens for two
+seconds before both reset. Another feed waits for that response to end.
+Seats and turns use a local 1.5 m reach. The same seat toggles off.
+A second turn reverses from the current angle. All state belongs to one
+preview and disappears when it closes.
+
+## Pilot handoff
+
+- [Cenote](https://github.com/OogaBoogaX/oogaboogaland/issues/1834).
+  Inspect the original draft 0 with
+  `node scripts/room-format.mjs --pilot /path/to/room-data.json`.
+  Add a destination check with
+  `node scripts/interior-preview.mjs --pilot HQ-13 /path/to/room-data.json untracked/cenote`.
+  This always produces diagnostics only. The report flags passage parts, the proposed standing mesh, suggested
+  motions and excess brightness. It ignores the contents of the draft's
+  stand and motion proposals. It never converts or clips the design.
+  Keep the level floor and shared entrance. Review the side walls, pool,
+  wildlife and every moving extremity with the owner.
+- [HQ 4](https://github.com/OogaBoogaX/oogaboogaland/pull/1822).
+  Four proposed seats, a picture on a pivot and a bed decoration exercise
+  the same format. The reference remains on hold. A painted picture
+  supplies no media capability. HQ 4 is excluded from ordinary claims.
+  Its assignment requires separate review before activation.
+
+Before any publication, follow the [bedroom rules](personal-bedroom-rules.md).
+Validate every transformed vertex, swept motion, occupancy and collision
+shape, bed and exit path against each actual destination in the reader,
+preview and game. Recheck on moves and swaps. Require explicit owner choice
+for a slot and preserve private designs, protected originals and the last
+good layout. A rejected file must never replace it. In-game rendering, moderation,
+revocation, in-game accessibility and live sync require separate implementation.

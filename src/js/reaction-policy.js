@@ -6,9 +6,10 @@
 // none; `tone(value)` says whether a value is one of those; `valid` is the room's test for a reaction.
 // Beside the Unicode set stand a few custom reactions (#730), each an approved id with original art: `CUSTOM` lists them
 // in the picker's order, `custom(value)` says whether a value is one, `name(value)` is what a reader hears for any
-// reaction, and `show(el, value)` writes one into an element (an emoji as text, a custom one as its picture) and
+// reaction, `lowerWords(value)` what pressing one that is up does, and `show(el, value)` writes one into an element (an emoji as text, a custom one as its picture) and
 // `image(value)` gives a custom one's picture for a canvas. They take no skin tone. Only these ids are ever drawn: nothing
-// here reads a picture from a client or the network.
+// here reads a picture from a client or the network. In a chat line each custom one is a code, its id after "ooga:"
+// between colons (`code(id)`: ":btc:", ":trash:"), which `inline(el, text)` draws as its picture, the rest as text.
 (() => {
   "use strict";
   const scope = typeof window === "undefined" ? globalThis : window;
@@ -26,6 +27,7 @@
   const CUSTOM = Object.freeze(Object.keys(ART));
   const custom = (value) => typeof value === "string" && Object.hasOwn(ART, value);
   const name = (value) => custom(value) ? ART[value][0] : value;
+  const lowerWords = (value) => HANDS.includes(value) ? "Lower your hand" : `Unpin ${name(value)}`;
   const urls = new Map(), images = new Map();
   const url = (id) => {
     let u = urls.get(id);
@@ -38,10 +40,28 @@
     const id = custom(value) ? value : "", was = el.dataset.custom || "";
     if (id ? was === id : !was && el.textContent === value) return;
     if (!id) { if (was) delete el.dataset.custom; el.textContent = value; return; }
-    const img = el.ownerDocument.createElement("img");
-    img.className = "reaction-art"; img.alt = ART[id][0]; img.draggable = false; img.decoding = "async"; img.src = url(id);
     el.dataset.custom = id;
-    el.replaceChildren(img);
+    el.replaceChildren(art(el.ownerDocument, id));
+  };
+  const art = (doc, id) => {
+    const img = doc.createElement("img");
+    img.className = "reaction-art"; img.alt = ART[id][0]; img.draggable = false; img.decoding = "async"; img.src = url(id);
+    return img;
+  };
+  const code = (id) => `:${id.slice(5)}:`;
+  const CODES = new Map(CUSTOM.map((id) => [code(id), id]));
+  const CODE_SPLIT = new RegExp(`(${[...CODES.keys()].join("|")})`);
+  // A chat line into an element: its text as text, each custom reaction's code as that reaction's picture.
+  const inline = (el, text) => {
+    const parts = text.includes(":") ? text.split(CODE_SPLIT) : null;
+    if (!parts || parts.length === 1) { el.textContent = text; return; }
+    const out = [];
+    for (const part of parts) {
+      const id = CODES.get(part);
+      if (id) out.push(art(el.ownerDocument, id));
+      else if (part) out.push(part);
+    }
+    el.replaceChildren(...out);
   };
   // A custom reaction's picture for a canvas: rasterised once, at 64 px, into a canvas of its own once its SVG has
   // loaded (null until then), so drawing it each frame never asks the browser to draw the SVG again. Kept for the page
@@ -93,5 +113,5 @@
   };
   const tone = (value) => Number.isInteger(value) && value >= 0 && value < TONE.length;
   const valid = (value) => typeof value === "string" && value.length > 0 && value.length <= MAX && known(value);
-  BL.reactionPolicy = Object.freeze({ DEFAULTS, HAND, HANDS, MAX, TONES: TONE.length, CUSTOM, toned, takesTone, known, tone, valid, custom, name, show, image });
+  BL.reactionPolicy = Object.freeze({ DEFAULTS, HAND, HANDS, MAX, TONES: TONE.length, CUSTOM, toned, takesTone, known, tone, valid, custom, name, lowerWords, show, image, code, inline });
 })();

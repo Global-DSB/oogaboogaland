@@ -33,13 +33,21 @@
   const BL = scope.BL = scope.BL || {};
   // TABLES is the one count of the Ember Den's poker tables: the room lays out that many (poker-models.js), the live
   // floor keeps that many snapshots (poker-live.js) and every host serves that many (server/poker, poker-match.js).
-  const TABLES = 8, SEATS = 9, BUY_IN = 1000, SMALL = 5, BIG = 10;
+  const TABLES = 8, SEATS = 9, SUITE_SEATS = 9, BUY_IN = 1000, SMALL = 5, BIG = 10;
   // The blinds a hosted table's first player may choose (`setBlinds`, worker/src/games/poker.js); every other table
   // plays SMALL/BIG, the first of them.
   const BLINDS = Object.freeze([[5, 10], [10, 20], [25, 50], [50, 100]].map(b => Object.freeze(b)));
   // The starting stacks a hosted table's first player may choose: what a seat sits down with and refills to (10,000 is
   // 100 big blinds at the top blinds). A table playing one holds up to FELT_MAX where players bring their own chips, else nine seats of it (`setStack`).
   const STACKS = Object.freeze([1000, 2500, 5000, 10000]);
+  const HIGH_MULTIPLIER = 50;
+  const HIGH_BLINDS = Object.freeze(BLINDS.map(pair => Object.freeze(pair.map(n => n * HIGH_MULTIPLIER))));
+  // A tournament's blinds, level by level: it starts at the one of BLINDS its host chose and goes up a level every
+  // LEVEL_MINUTES the host chose (worker/src/games/poker.js).
+  const LEVELS = Object.freeze([...BLINDS, ...[[100, 200], [200, 400], [500, 1000], [1000, 2000], [2500, 5000], [5000, 10000], [10000, 20000]].map(b => Object.freeze(b))]);
+  const LEVEL_MINUTES = Object.freeze([5, 10, 15, 20]);
+  const ALL_BLINDS = [...LEVELS, ...HIGH_BLINDS];
+  const HIGH_STACKS = Object.freeze([50000, 100000, 250000, 500000]);
   // The times between hands a table's host may choose, seconds from a hand's end to the next deal: about what the dealer
   // takes to show the result, collect and shuffle, or longer.
   const PACES = Object.freeze([10, 15, 20]);
@@ -67,7 +75,7 @@
   const TABLE_MAX = 20 * BUY_IN;
   // The most any table holds once a hosted table's starting stack raises its own limit (`setStack`). poker-chips.js sizes
   // its pool from this.
-  const FELT_MAX = 1000000;
+  const FELT_MAX = 1000000, HIGH_FELT_MAX = SEATS * HIGH_STACKS[HIGH_STACKS.length-1];
   // A hand's public presentation sequence (#955): what the table shows, in the order the engine did it, as flat triples
   // `kind, a, b` in the snapshot's `sequence` (its index over three is the event's place in the hand, and with `hand`
   // its id). HOLE seat round, one card at a time from left of the button round twice; FOLD seat; BURN; BOARD slot (the
@@ -91,9 +99,9 @@
   // landing face up) and DRAW_HOLD how long its cards then lie face up. GATHER_ARCH is the gathering of the deck spread in
   // its arch while a table waited for its game (poker-deal.js `spread`), which a shuffle follows before the draw.
   const DEAL = Object.freeze({ TAKE: 0.12, BEAT_HOLE: 0.12, BEAT_BURN: 0.22, BEAT_BOARD: 0.16, FLY: 0.2, FLY_M: 0.1, BEAT_FOLD: 0.12,
-    BEAT_REVEAL: 0.22, SHOW: 2.2, FOLD_WIN: 1.1, BEAT_DRAW: 0.5, DRAW_HOLD: 3, GATHER_ARCH: 1.2, PICK: 0.045, BACK: 0.4, RUNOUT: 1.6, DECK_DOWN: 0.5,
+    BEAT_REVEAL: 0.22, SHOW: 2.2, FOLD_WIN: 1.1, BEAT_DRAW: 0.16, DRAW_HOLD: 1.65, GATHER_ARCH: 1.2, PICK: 0.045, BACK: 0.4, RUNOUT: 1.6, DECK_DOWN: 0.5,
     MUCK_SPREAD: 0.55, MUCK_WASH: 1.6, MUCK_SQUARE: 0.5, MUCK_LIFT: 0.35,
-    GATHER: 0.35, SPLIT: 0.22, RIFFLE: 0.45, BRIDGE: 0.32, SQUARE: 0.2, CUT: 0.6, HOME: 0.3 });
+    GATHER: 0.35, SPLIT: 0.22, RIFFLE: 0.9, BRIDGE: 0.32, SQUARE: 0.2, CUT: 0.6, HOME: 0.3 });
   const LABELS = ["High card", "Pair", "Two pair", "3 of a kind", "Straight", "Flush", "Full house", "Four of a kind", "Straight flush"];
   const word = new Uint32Array(1);
   // A seat's chip stacking style (poker-chips.js lays the stacks out by it), an index into STYLE_STACKS: how many stacks
@@ -425,7 +433,7 @@
     // The blinds, one of BLINDS, changed between hands only, from the next hand on.
     const setBlinds = (sb, bb) => {
       if (playing()) throw new Error("Change the blinds between hands");
-      if (!BLINDS.some(b => b[0] === sb && b[1] === bb)) throw new Error("Unknown blinds");
+      if (!ALL_BLINDS.some(b => b[0] === sb && b[1] === bb)) throw new Error("Unknown blinds");
       if (small === sb && big === bb) return;
       small = sb; big = bb; log(`Blinds now ${small}/${big}`);
     };
@@ -437,13 +445,13 @@
     // A hosted table's starting stack, one of STACKS: its limit becomes FELT_MAX where players bring their own chips, else
     // nine seats of it, never under TABLE_MAX nor what it holds now, so its players' starting chips fit on the felt.
     const setStack = stack => {
-      if (!STACKS.includes(stack)) throw new Error("Unknown starting stack");
-      limit = racks ? FELT_MAX : Math.max(TABLE_MAX, SEATS * stack, total());
+      if (!STACKS.includes(stack) && !HIGH_STACKS.includes(stack)) throw new Error("Unknown starting stack");
+      limit = racks ? Math.max(total(), HIGH_STACKS.includes(stack) ? HIGH_FELT_MAX : FELT_MAX) : Math.max(TABLE_MAX, SEATS * stack, total());
     };
     // Up to `to` (BUY_IN, or a hosted table's starting stack, one of STACKS).
     const refill = (id, to = BUY_IN) => {
       if (playing()) throw new Error("Refill between hands");
-      if (to !== BUY_IN && !STACKS.includes(to)) throw new Error("Unknown starting stack");
+      if (to !== BUY_IN && !STACKS.includes(to) && !HIGH_STACKS.includes(to)) throw new Error("Unknown starting stack");
       const s = seats.find(s => s && s.id === id);
       if (!s || s.stack >= to) return;
       makeRoom(to - s.stack);
@@ -524,6 +532,7 @@
         s.state = "playing"; s.hands++;
         if (s.hands % REFILL_HANDS === 0) s.bank = Math.min(BANK_MAX, s.bank + BANK_REFILL);
       }
+      if (watchers.length) hear({ t: "deal", ids: seats.filter(s => s && s.inHand).map(s => s.id), big });
       advance(bb);
     };
     const legal = id => {
@@ -537,7 +546,7 @@
     };
     const play = (id, action, amount, timedOut) => {
       const l = legal(id); if (!l) throw new Error("Wait for your turn");
-      const s = seats[turn], from = turn;
+      const s = seats[turn], from = turn, seen = board.length, potBefore = pot(), opening = currentBet === 0;
       if (action !== "fold" && action !== "check" && action !== "call" && action !== "raise") throw new Error("Unknown action");
       if (action === "check" && l.call) throw new Error("You must call or fold");
       if (action === "raise" && (!l.canRaise || !Number.isSafeInteger(amount) || amount <= currentBet || amount > l.max || amount < l.min && amount !== l.max || amount !== l.max && amount % l.step)) throw new Error("Invalid raise; use the minimum or your all-in amount");
@@ -546,13 +555,17 @@
       else if (action === "check" || action === "call") {
         pay(s, l.call); s.lastAction = s.stack === 0 ? "All in" : l.call ? "Call" : "Check"; log(`${s.name} ${l.call ? `calls ${l.call}` : "checks"}`);
       } else if (action === "raise") {
-        const size = amount - currentBet, opening = currentBet === 0;
+        const size = amount - currentBet;
         pay(s, amount - s.roundBet); currentBet = amount;
         if (size >= lastRaise) lastRaise = size;
         s.lastAction = s.stack === 0 ? "All in" : opening ? "Bet" : "Raise";
         log(`${s.name} raises to ${amount}${s.stack === 0 ? " · all in" : ""}`);
       }
       s.acted = true; s.lastActedBet = currentBet; advance(from);
+      if (watchers.length) {
+        hear({ t: "act", id: s.id, street: seen, kind: action === "raise" ? (opening ? "bet" : "raise") : action === "call" && !l.call ? "check" : action, call: l.call, pot: potBefore });
+        if (phase === "showdown") hear({ t: "end", view: snapshot(null) });
+      }
     };
     const act = (id, action, amount) => play(id, action, amount, false);
     // A seat up from the table mid-hand, its turn or not (a computer opponent picked up): its hand folds, its stack goes
@@ -638,7 +651,15 @@
       s.rack -= add; s.stack += add; log(`${s.name} tops up to ${s.stack}`);
     };
     const newGame = () => { freshGame = true; };
-    const api = { join, leave, move, buyIn, topUp, choose, back, show, newGame, sitOut, refill, rebuy, abort, restyle, setBlinds, setStack, setActTime, start, act, quit, tick, restamp, snapshot, get version() { return version; }, get playing() { return playing(); } };
+    // What the table does in public, for a listener that learns how its players play (poker-mind.js): `watch(fn)` hears
+    // `{ t: "deal", ids, big }` as a hand is dealt (the seats dealt in), `{ t: "act", id, street, kind, call, pot }` for
+    // each action (`street` the board's length then, `kind` fold, check, call, bet or raise, `call` what it had to put
+    // in, `pot` before it) and `{ t: "end", view }` at a showdown, `view` the public snapshot with the hands turned up.
+    // Nothing it hears is private: no hole card but those every page sees.
+    const watchers = [];
+    const hear = e => { for (const fn of watchers) fn(e); };
+    const watch = fn => { watchers.push(fn); };
+    const api = { join, leave, move, buyIn, topUp, choose, back, show, newGame, sitOut, refill, rebuy, abort, restyle, setBlinds, setStack, setActTime, start, act, quit, tick, restamp, snapshot, watch, get version() { return version; }, get playing() { return playing(); } };
     // The whole table, deck and position in it included, for a hosted table's own storage (worker/src/games/poker.js), so
     // a restarted server object carries on with the same hand; `load` puts one back. Never sent to a page.
     if (!sealed) Object.assign(api, {
@@ -651,9 +672,9 @@
         gone = Array.isArray(c.gone) ? c.gone : [];
         draw = Array.isArray(c.draw) && c.draw.length === SEATS ? c.draw : null;
         // A record from before a table had its own blinds plays SMALL/BIG.
-        const b = BLINDS.find(x => x[0] === c.small && x[1] === c.big) || BLINDS[0];
+        const b = ALL_BLINDS.find(x => x[0] === c.small && x[1] === c.big) || BLINDS[0];
         small = b[0]; big = b[1];
-        limit = Number.isSafeInteger(c.limit) && c.limit >= TABLE_MAX && c.limit <= FELT_MAX ? c.limit : TABLE_MAX;
+        limit = Number.isSafeInteger(c.limit) && c.limit >= TABLE_MAX && c.limit <= HIGH_FELT_MAX ? c.limit : TABLE_MAX;
       }
     });
     if (sealed) Object.assign(api, {
@@ -842,6 +863,6 @@
     return passive;
   };
   const botAction = (table, id) => { const d = botDecide(table, id); if (d) table.act(id, d.action, d.amount); };
-  BL.pokerRules = { TABLES, SEATS, PLAY, DEAL, drawValue, BUY_IN, TABLE_MAX, FELT_MAX, SMALL, BIG, BLINDS, STACKS, PACES, buyRange, unitOf, chipOf, snapBet, STYLES, STYLE_STACKS, chipStyle, ACT_TIME, BANK_MAX, BANK_REFILL, REFILL_HANDS, TIMEOUTS_OUT, randomInt, shuffledDeck, evaluate, settle, won,
+  BL.pokerRules = { TABLES, SEATS, SUITE_SEATS, PLAY, DEAL, drawValue, BUY_IN, TABLE_MAX, FELT_MAX, HIGH_FELT_MAX, SMALL, BIG, BLINDS, LEVELS, LEVEL_MINUTES, STACKS, HIGH_MULTIPLIER, HIGH_BLINDS, HIGH_STACKS, PACES, buyRange, unitOf, chipOf, snapBet, STYLES, STYLE_STACKS, chipStyle, ACT_TIME, BANK_MAX, BANK_REFILL, REFILL_HANDS, TIMEOUTS_OUT, randomInt, shuffledDeck, evaluate, settle, won,
     create: ({ racks = false, draw = false } = {}) => create(false, null, racks, draw), createSealed: initial => create(true, initial), botDecide, botAction, botStyle: styleOf, cardName, chen, equity, strength };
 })();

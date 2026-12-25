@@ -40,6 +40,7 @@
   // How tall a player may make their Ooga, in hundredths of the game's height: the cast's own run from 0.8 to 1.16.
   const HEIGHT = Object.freeze({ min: 80, max: 120 });
   // How big a player may make their Ooga's pet, in per cent of the size its file builds it: never its owner's height.
+  const PET_SPECIES = Object.freeze({ crocodile: "Crocodile", "bearded-dragon": "Bearded dragon" });
   const PET = Object.freeze({ min: 50, max: 150 });
   // The slots this module keeps; the hat keeps its own registry and history.
   const WORN = Object.freeze(SLOTS.filter((slot) => slot.id !== "hat").map((slot) => slot.id));
@@ -176,8 +177,8 @@
     const slot = SLOT.get(slotId);
     if (!slot || slot.id === "hat" || !plain(value)) fail("Invalid wardrobe choice");
     if (value.item === "custom" && slot.kind === "pet") {
-      if (!own(value, ["item", "version", "size"]) || value.version !== null || !Number.isInteger(value.size) || value.size < PET.min || value.size > PET.max) fail("Invalid wardrobe choice");
-      return Object.freeze({ item: "custom", version: null, size: value.size });
+      if (!own(value, ["item", "version", "size"], ["species"]) || (Object.hasOwn(value,"species") && (typeof value.species !== "string" || !Object.hasOwn(PET_SPECIES,value.species))) || value.version !== null || !Number.isInteger(value.size) || value.size < PET.min || value.size > PET.max) fail("Invalid wardrobe choice");
+      return Object.freeze(value.species ? { item: "custom", version: null, size: value.size, species: value.species } : { item: "custom", version: null, size: value.size });
     }
     if (value.item === "custom" && slot.kind === "height") {
       if (!own(value, ["item", "version", "height"]) || value.version !== null || !Number.isInteger(value.height) || value.height < HEIGHT.min || value.height > HEIGHT.max) fail("Invalid wardrobe choice");
@@ -197,6 +198,21 @@
     return Object.freeze(value.size === undefined || value.size === 100 ? { item: value.item, version: value.version }
       : { item: value.item, version: value.version, size: value.size });
   };
+  // Only a repository can explicitly switch off the authored companion. A missing
+  // publication still means the account chooses. Keep each inactive size for later.
+  const repositoryPet = (book) => {
+    if (!own(book, ["format", "active", "sizes"]) || book.format !== 1 || !plain(book.sizes)) fail("Invalid pet collection");
+    const { active, sizes } = book;
+    for (const [id, size] of Object.entries(sizes)) {
+      if ((id !== "original" && !Object.hasOwn(PET_SPECIES, id)) || !Number.isInteger(size) || size < PET.min || size > PET.max)
+        fail("Invalid pet or size");
+    }
+    if (active === null) return { item: "none", version: null };
+    if (typeof active !== "string" || !Object.hasOwn(sizes, active)) fail("Missing active pet");
+    const pet = { item: "custom", version: null, size: sizes[active] };
+    if (active !== "original") pet.species = active;
+    return pet;
+  };
   // A whole saved wardrobe, in slot order: null when it changes nothing.
   const selection = (value) => {
     if (value === null) return null;
@@ -205,7 +221,7 @@
     for (const id of WORN) if (Object.hasOwn(value, id)) out[id] = choice(id, value[id]);
     return Object.keys(out).length ? Object.freeze(out) : null;
   };
-  const key = (value) => value ? WORN.filter((id) => value[id]).map((id) => id + ":" + (value[id].color || value[id].height || value[id].version || "none") + (value[id].size ? "@" + value[id].size : "")).join(",") : "";
+  const key = (value) => value ? WORN.filter((id) => value[id]).map((id) => id + ":" + (value[id].species || value[id].color || value[id].height || value[id].version || "none") + (value[id].size ? "@" + value[id].size : "")).join(",") : "";
   // Content the page holds (equipment-wardrobe-data.gen.js), checked against its hash once on arrival by the caller.
   const seed = (map) => {
     for (const [version, content] of Object.entries(map)) {
@@ -245,7 +261,7 @@
     if (lit) authored.lit = lit;
   };
   const hexRgb = (hex) => [parseInt(hex.slice(1, 3), 16), parseInt(hex.slice(3, 5), 16), parseInt(hex.slice(5, 7), 16)];
-  BL.equipmentWardrobe = { SLOTS, SLOT, WORN, HEIGHT, PET, TOKENS, TRAITS, PARTS, MAX_BYTES, regionOf, validateContent, register, get, has, choice, selection, key,
+  BL.equipmentWardrobe = { SLOTS, SLOT, WORN, HEIGHT, PET, PET_SPECIES, TOKENS, TRAITS, PARTS, MAX_BYTES, regionOf, validateContent, register, get, has, choice, repositoryPet, selection, key,
     seed, paint, encode, canonical, hexRgb, content: (version) => contents.get(version) || null, slotItems: (id) => bySlot.get(id) || Object.freeze([]),
     get items() { return items; }, get seeded() { return seeded; } };
 })();

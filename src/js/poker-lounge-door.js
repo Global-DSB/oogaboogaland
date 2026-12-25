@@ -25,6 +25,52 @@
     for(let i=0;i<4;i++){const j=(i+1)%4;M.face(g,[i,j,j+4,i+4],rgb);}
     return g;
   };
+  // A shallow, rimmed enamel seal. Local +Z faces the viewer. The same die
+  // fits the doors and the exterior window bays, with no extra material pass.
+  const rimSection=[[.93,0],[1,.32],[1,.67],[.93,1],[.84,1],[.81,.72]];
+  const seal=(radius,depth,lite=false)=>{
+    const segments=lite?16:32,profile=rimSection.map(([r,d])=>[radius*r,depth*d]);
+    const rim=M.lathe({segments,profile,color:"#c89043",emissive:.38});
+    const enamel=M.lathe({segments,profile:[[radius*.83,depth*.73],[0,depth*.73]],color:"#14243c",emissive:.22});
+    BL.pokerFloor.coinMark(enamel,0,0,depth*.87,radius*.69,"#ffdb84");
+    return M.turnedX(M.merge(rim,enamel),Math.PI/2);
+  };
+  // Split one finished lock down the meeting stile. Clip the lettering too:
+  // the tilted strokes cross the seam, so neither half is a mirrored copy.
+  const lockRadius=.60,lockDepth=.22;
+  const lockHalf=(lock,side)=>{
+    const g=M.geometry(),v=lock.verts,copy=new Int32Array(v.length/3).fill(-1);
+    for(const f of lock.faces){
+      if(!f.i.some(i=>side*v[3*i]>0))continue;
+      const ids=[];
+      let a=f.i[f.i.length-1]*3;
+      for(const index of f.i){
+        const b=index*3,ax=v[a],bx=v[b];
+        if((ax<0 && bx>0)||(ax>0 && bx<0)){
+          const t=ax/(ax-bx);
+          ids.push(M.pushVert(g,0,v[a+1]+t*(v[b+1]-v[a+1]),v[a+2]+t*(v[b+2]-v[a+2])));
+        }
+        if(side*bx>=0){
+          if(copy[index]<0)copy[index]=M.pushVert(g,bx,v[b+1],v[b+2]);
+          ids.push(copy[index]);
+        }
+        a=b;
+      }
+      if(ids.length>=3)M.face(g,ids,f.color,f);
+    }
+    // Close the cut in brass, following the bevel and recessed enamel.
+    const cap=points=>{
+      const ids=points.map(([r,d])=>M.pushVert(g,0,lockRadius*r,-lockDepth*d));
+      M.face(g,side>0?ids:ids.reverse(),BL.math.hexToRgb(bronze),{emissive:.3});
+    };
+    const [base,back,edge,lip,inner,seat]=rimSection;
+    const other=([r,d])=>[-r,d];
+    cap([other(base),base,back,edge,other(edge),other(back)]);
+    cap([other(edge),edge,seat,other(seat)]);
+    cap([edge,lip,inner,seat]);
+    cap([seat,inner,lip,edge].map(other));
+    return M.moved(g,0,1.35,.004);
+  };
   const surround=()=>{
     const frame=[];
     for(const side of [-1,1]){
@@ -45,12 +91,15 @@
     return M.merge(...frame);
   };
   const build=(room,r,throat)=>{
-    const b=r.d/2, frame=[],leaves=[];
+    const b=r.d/2, frame=[],leaves=[],hinge=b+.225;
     const node=(parts,z)=>{
       const n=S.createNode({geometry:M.merge(...parts),position:{x:0,y:0,z}});
       S.addChild(room,n);return n;
     };
     frame.push(surround());
+    const lock=M.turnedY(seal(lockRadius,lockDepth),Math.PI);
+    // Snap the lathe's quarter turns to the exact hinge split.
+    for(let i=0;i<lock.verts.length;i+=3)if(Math.abs(lock.verts[i])<1e-9)lock.verts[i]=0;
     for(const side of [-1,1]){
       const leaf=[];
       const edges=Array.from({length:13},(_,i)=>i*half/12);
@@ -78,21 +127,16 @@
         }
         for(const y of [.35,1.72])leaf.push(rail([side*(cx-.42),y],[side*(cx+.42),y],-.04,.10,moulding));
       }
-      const rosetteY=4.76,rosetteX=side*.66;
-      const ring=(x,y,radius,tube,color)=>M.moved(M.turnedX(M.torus(radius,tube,color,0,20,6),Math.PI/2),x,y,-.085);
-      leaf.push(ring(rosetteX,rosetteY,.342,.027,copper));
-      for(let k=0;k<4;k++){
-        const angle=k*Math.PI/2;
-        leaf.push(ring(rosetteX+.132*Math.cos(angle),rosetteY+.132*Math.sin(angle),.132,.020,polished));
-      }
+      leaf.push(lockHalf(lock,side));
       for(const y of [.63,2.42]){
         leaf.push(block(side*1.60,y,-.066,1.11,.089,.056,copper));
         for(let k=0;k<4;k++)leaf.push(block(side*(1.21+k*.246),y,-.104,.04,.04,.034,polished));
         for(const hand of [-1,1])leaf.push(rail([side*1.27,y],[side*.98,y+hand*.13],-.073,.038,copper));
       }
-      leaf.push(block(side*.264,1.41,-.073,.145,.28,.075,copper),
-        M.moved(M.turnedX(M.torus(.113,.024,polished,0,18,8),Math.PI/2),side*.264,1.32,-.134));
-      const door=node(leaf,b+.085);
+      // The two carved faces meet halfway through the wall. Pivot there at the jamb.
+      const door=node(leaf,hinge);
+      door.position.x=side*half;
+      M.moved(door.geometry,-door.position.x,0,-.14);
       door.geometry.tintedMetal=.62;
       leaves.push(door);
     }
@@ -115,16 +159,35 @@
       frame.push(reveal);
     }
     const target=node(frame,b);
-    let gap=0;
-    return {target,leaves,get gap(){return gap;},slide(t){
-      const next=(half+.10)*Math.min(1,Math.max(0,t));
-      if(next===gap)return;
-      gap=next;leaves[0].position.x=-gap;leaves[1].position.x=gap;
+    let gap=0,phase=0,opening=false,sin=0,cos=1;
+    return {target,leaves,get gap(){return gap;},swing(distance,dt){
+      // A little extra range on departure keeps the pair steady near the trigger.
+      opening=distance<(opening?8.6:8);
+      const next=distance===Infinity?0:Math.max(0,Math.min(1,phase+(opening?dt/1.05:-dt/1.35)));
+      const amount=next*next*(3-2*next);
+      if(next!==phase){
+        phase=next;
+        const angle=amount*Math.PI/2;
+        leaves[0].rotation.y=angle;leaves[1].rotation.y=-angle;
+        sin=Math.sin(angle);cos=Math.cos(angle);
+        gap=half*(1-cos);
+      }
+      return amount;
+    },clear(ax,az,bx,bz,radius){
+      // In each hinge's frame the leaf runs from zero to half along the inward axis.
+      const za=az-r.z-hinge,zb=bz-r.z-hinge,pad=.14+radius;
+      if(Math.min(za,zb)>pad || Math.max(za,zb)<-half-pad)return true;
+      for(let side=-1;side<=1;side+=2){
+        const xa=half-side*(ax-r.x),xb=half-side*(bx-r.x);
+        if(BL.pokerCrossing.meetsBox(xa*cos-za*sin,xa*sin+za*cos,xb*cos-zb*sin,xb*sin+zb*cos,
+          -radius,half+radius,-pad,pad))return false;
+      }
+      return true;
     },pickRay(ray){
       if(ray.dz<=0 || gap>0)return Infinity;
       const t=(r.z+b+.085-ray.oz)/ray.dz,x=ray.ox+t*ray.dx-r.x,y=ray.oy+t*ray.dy;
       return t>=0 && Math.abs(x)<=half && y>=0 && y<=crown(x)?t:Infinity;
     }};
   };
-  BL.pokerLoungeDoor=Object.freeze({half,spring,crown,point,course,prism,surround,build});
+  BL.pokerLoungeDoor=Object.freeze({half,spring,crown,point,course,prism,seal,surround,build});
 })();

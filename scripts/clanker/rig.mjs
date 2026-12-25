@@ -896,6 +896,7 @@ writeFileSync(process.env.OUT || HERE + "../../src/js/clanker-model.js", `// Gen
   // foot or head. Its faces are tagged with the lane and cell; the rig lifts them out of the mesh into a layer of its
   // own (rainSplit), and r.rain(time) shows RAINFRAMES frames at RAINFPS, each lighting the cells a falling drop has
   // reached: a near-white head and a trail fading behind it, one or two drops a lane, each its own phase, trail and pace
+  const SLEEVERAINW = 0.36, SLEEVEROWS = 4, SLEEVEPOOL = 0.3, CHESTPOOL = 0.15, WIDEN0 = 0.3, WIDEN1 = 1.15, WIDENK = 0.75, BACKLIGHT = 0.84, CHESTLIGHT = 0.9;
   const RAIN_ON = ${process.env.RAIN !== "0"}, RDW = ${+(process.env.RAINW || 0.45)}, RDL = ${+(process.env.RAINL || process.env.RAINW || 0.45)}, RPER = ${+(process.env.RAINPER || 0.75)}, RN = ${+(process.env.RAINFRAMES || 60)}, RFPS = ${+(process.env.RAINFPS || 12)};
   const rmix = (a, b) => { let x = Math.imul(a + 0x9e37, 374761393) + Math.imul(b + 0x7f4a, 668265263) | 0; x = Math.imul(x ^ (x >>> 13), 1274126177); x ^= x >>> 16; return (x >>> 0) / 4294967296; };
   const rstr = (str) => { let h = 2166136261; for (let i = 0; i < str.length; i++) h = Math.imul(h ^ str.charCodeAt(i), 16777619); return (h >>> 0) % 1000003; };
@@ -905,6 +906,8 @@ writeFileSync(process.env.OUT || HERE + "../../src/js/clanker-model.js", `// Gen
   // the lanes picked round a part's columns: never two side by side
   const rainPick = (prefix, n, keep) => { const set = new Set(); for (let j = 0; j < n; j++) { if (set.has(j - 1) || (j === n - 1 && set.has(0))) continue; if (rmix(rstr(prefix + j), 1) < keep) set.add(j); } return set; };
   // (rainSrcOf and GLOWN are only asked about a mesh, so neither keeps a disposed rig's own meshes)
+  const scopedMap = () => BL.models?.scopedMap ? BL.models.scopedMap() : new Map();
+  // Extents stay with the mesh splits, which are reused across scene visits.
   const RAINEXT = new Map(), rainSrcOf = new WeakMap(), GLOWN = new WeakSet();
   // a mesh split into its main faces and its rain cells (kept once per mesh; the cells' extents pooled per lane, so a
   // lane split over several meshes, the belly's and the chest's, falls as one)
@@ -921,13 +924,44 @@ writeFileSync(process.env.OUT || HERE + "../../src/js/clanker-model.js", `// Gen
       const ph = Math.floor(rmix(h, 5) * RN + d * (RN / nd + rmix(h, 9 + d) * RN / (3 * nd))), step = Math.floor((((f + ph) % RN) + RN) % RN / s), head = e[1] + 1 - step;
       for (let a = 0; a < T; a++) { const k = head + a; if (k >= e[0] && k <= e[1]) out(k, a, T); } } };
   const rainHex = (A, B, t) => "#" + [1, 3, 5].map((n) => Math.round(parseInt(A.slice(n, n + 2), 16) * (1 - t) + parseInt(B.slice(n, n + 2), 16) * t).toString(16).padStart(2, "0")).join("");
+  // Every still of the rain uses the same short trails. Only position
+  // changes with the lane. Share the read-only ink and quad indices across
+  // the loop; painted outfits create their own colours.
+  const rainInks = [], rainQuads = [];
   const rainFrame = (src, f) => { if (src.frames[f]) return src.frames[f]; const g = BL.models.geometry();
-    for (const [key, L] of src.lanes) rainLit(key, f, (k, a, T) => { const c = L.get(k); if (!c) return;
-      const t = T > 2 ? (a - 1) / (T - 2) : 0, col = a === 0 ? "${process.env.RAINHEAD || "#e4ffe0"}" : rainHex("${process.env.RAINBODY || "#7dff66"}", "${process.env.RAINTAIL || "#3fb83a"}", Math.max(0, t)), e = a === 0 ? 1 : 1 - 0.3 * Math.max(0, t);
-      for (const pts of c) BL.heroBody.poly(g, pts, col, null, e); });
+    let lane;
+    const light = (k, a, T) => {
+      const c = lane.get(k);
+      if (!c) return;
+      const trail = rainInks[T] || (rainInks[T] = []);
+      if (!trail[a]) {
+        const t = T > 2 ? (a - 1) / (T - 2) : 0, col = a === 0 ? "${process.env.RAINHEAD || "#e4ffe0"}" : rainHex("${process.env.RAINBODY || "#7dff66"}", "${process.env.RAINTAIL || "#3fb83a"}", Math.max(0, t)), e = a === 0 ? 1 : 1 - 0.3 * Math.max(0, t);
+        trail[a] = { color: BL.math.hexToRgb(col), emissive: e, faces: [] };
+      }
+      const { color, emissive, faces } = trail[a];
+      for (const pts of c) {
+        const first = g.verts.length / 3;
+        for (const p of pts) g.verts.push(p[0], p[1], p[2]);
+        // All the ordinary dashes are four consecutive vertices. A clipped
+        // polygon may start between slots, so keep its own index list.
+        if (pts.length !== 4 || first % 4) {
+          g.faces.push({ i: pts.map((_, n) => first + n), color, emissive });
+          continue;
+        }
+        const slot = first / 4;
+        if (!faces[slot]) {
+          const i = rainQuads[slot] || (rainQuads[slot] = [first, first + 1, first + 2, first + 3]);
+          faces[slot] = { i, color, emissive };
+        }
+        g.faces.push(faces[slot]);
+      }
+    };
+    for (const [key, cells] of src.lanes) { lane = cells; rainLit(key, f, light); }
     // (one of a looping set: a look painted over it, the NPC ghost's, is kept while it may come round again)
     g.characterPart = true; g.cycles = true; return src.frames[f] = g; };
-  const torsoShellSteps = function* (P, form, pal, o, id, bellyTop = ${+(process.env.BELLYTOP || 0.7)}, join = null, slice = null) {
+  // All 41 poses start from the same two cross sections per form. Trace and shade them once.
+  const shellSections = scopedMap();
+  const traceRows = (P, pal, id) => {
     const has = new Map(); let y0 = 1e9, y1 = -1e9;
     for (const [x, y, z, k] of P.cells) { has.set(x + "," + y + "," + z, k); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
     const rows = [];
@@ -974,6 +1008,13 @@ writeFileSync(process.env.OUT || HERE + "../../src/js/clanker-model.js", `// Gen
     // eased round each ring, then along the body (the radii only; colours stay where the blocks put them)
     for (const r of rows) for (let pass = 0; pass < ${+(process.env.TROUND || 2)}; pass++) { const p0 = Float32Array.from(r.rad); for (let a = 0; a < TSIDES; a++) r.rad[a] = (p0[(a + TSIDES - 1) % TSIDES] + 2 * p0[a] + p0[(a + 1) % TSIDES]) / 4; }
     for (let pass = 0; pass < ${+(process.env.TALONG || 3)}; pass++) { const p0 = rows.map((r) => Float32Array.from(r.rad)); for (let i = 1; i < rows.length - 1; i++) for (let a = 0; a < TSIDES; a++) rows[i].rad[a] = (p0[i - 1][a] + 2 * p0[i][a] + p0[i + 1][a]) / 4; }
+    return rows;
+  };
+  const torsoShellSteps = function* (P, form, pal, o, id, bellyTop = ${+(process.env.BELLYTOP || 0.7)}, join = null, slice = null) {
+    const key = form + ":" + id;
+    if (!shellSections.has(key)) shellSections.set(key, traceRows(P, pal, id));
+    // A join cuts and reshapes its own rows, including the colours and glow.
+    const rows = shellSections.get(key).map(r => ({ ...r, rad: r.rad.slice(), col: r.col.slice(), glow: r.glow.slice() }));
     // b90: a fatter stomach: the belly's front (local +z, the belly's side in every pose) swollen by up to BELLY of its
     // radius, most at its middle and fading to its ends, the sides a little with it; the chest's lowest rows follow so
     // the two meet
@@ -1201,9 +1242,9 @@ writeFileSync(process.env.OUT || HERE + "../../src/js/clanker-model.js", `// Gen
       if (i < 900 && form === "code") { const hs = (a, b) => hh(a + (id === "chest" ? 520 : 720), b + 41);
         BL.heroBody.poly(geo, q, hex, out, e);
         // (b167: the torso takes the limbs' code rain: lanes every TRAINSTEP columns, a dash a row (a block) tall with a
-        // gap under it, in streams with a light head at the bottom and a dim tail, everywhere but the pale pecs and the
-        // light silver back; RAIN=0 brings back b108's scattered dashes)
-        if (${process.env.RAIN !== "0"}) { if (chestPattern(i, j, lum, out) !== 1 || backPattern(i, j, lum, out) !== 1) return;
+        // gap under it, in streams with a light head at the bottom and a dim tail, everywhere, the pale pecs and the light
+        // silver back too; RAIN=0 brings back b108's scattered dashes)
+        if (${process.env.RAIN !== "0"}) {
           // (b169: the kit's lanes round the torso's 36 columns, shared by the belly and the chest, whose rows are in the
           // sheet's own blocks, so a lane runs on from one into the other; each dash RAINW blocks of the facet's width)
           if (!tRain.picked) tRain.picked = rainPick("torso:", TSIDES, ${+(process.env.TRAINKEEP || 0.6)});
@@ -1287,13 +1328,36 @@ writeFileSync(process.env.OUT || HERE + "../../src/js/clanker-model.js", `// Gen
     return geo;
   };
   const torsoShell = (P, form, pal, o, id, bellyTop, join) => drain(torsoShellSteps(P, form, pal, o, id, bellyTop, join, null));
-  const JOINS = new Map();
+  const JOINS = scopedMap();
   // b106: the chest and belly as one shell on all fours. The renderer has no skinning, so one mesh cannot bend across two
   // bones; but on all fours the waist's bend is fixed, so a single mesh is built for that pose in the belly's frame: the
   // belly (its all-fours shape) up to WELDGAP blocks short of the waist, the chest from WELDGAP past it, both in place,
   // and a sleeve between their open ends, each point running on a cubic curve that leaves each end along its own spine,
   // so the surface turns the bend in one piece. pose() shows it while t <= MERGET and the separate pieces otherwise.
-  const MERGED = new Map();
+  // Weld zero owns the colours every later weld uses; keep them together for the page.
+  const MERGED = new Map(), chestProfiles = new Map();
+  const lightBelly = (bellyG) => {
+    // b122: the stomach's upper front lit as its front: where it curves in under the pecs its faces tilt up toward the
+    // sky and read as two light patches either side. Over its top UPLITSPAN, on the front half, each face's lighting
+    // normal has its upward part cut by up to UPLITK (the shape and colours unchanged; the renderers take normals over
+    // a face's own), eased in toward the top
+    // The completed poses keep double precision. Store each pair of
+    // positions and normals together once the topology stops changing.
+    if (${process.env.UPLIT !== "0"}) {
+      const size = bellyG.verts.length, store = new Float64Array(size * 2);
+      const V = store.subarray(0, size), N = store.subarray(size);
+      V.set(bellyG.verts); bellyG.verts = V; let y0 = 1e9, y1 = -1e9, zc = 0;
+      for (let i = 0; i < V.length; i += 3) { y0 = Math.min(y0, V[i + 1]); y1 = Math.max(y1, V[i + 1]); zc += V[i + 2]; } zc /= V.length / 3;
+      const span = (y1 - y0) * ${+(process.env.UPLITSPAN || 0.45)}, K = ${+(process.env.UPLITK || 0.85)};
+      for (const f of bellyG.faces) { let cy = 0, cz = 0, nx = 0, ny = 0, nz = 0; for (let k = 0; k < f.i.length; k++) { const a = f.i[k] * 3, c = f.i[(k + 1) % f.i.length] * 3; cy += V[a + 1]; cz += V[a + 2];
+          nx += (V[a + 1] - V[c + 1]) * (V[a + 2] + V[c + 2]); ny += (V[a + 2] - V[c + 2]) * (V[a] + V[c]); nz += (V[a] - V[c]) * (V[a + 1] + V[c + 1]); }
+        cy /= f.i.length; cz /= f.i.length; const l = Math.hypot(nx, ny, nz); if (!l || ny <= 0 || cz < zc) continue;
+        const x = Math.max(0, Math.min(1, (cy - (y1 - span)) / (span * 0.5))), w = K * x * x * (3 - 2 * x); if (!w) continue;
+        const m = [nx / l, ny / l * (1 - w), nz / l], ml = Math.hypot(...m) || 1; for (const i of f.i) { N[3 * i] = m[0] / ml; N[3 * i + 1] = m[1] / ml; N[3 * i + 2] = m[2] / ml; } }
+      bellyG.normals = N; }
+    return bellyG;
+  };
+
   const buildMergedSteps = function* (r, form, tk, slice = null) {
     // b110 (WELDSTEADY, on): every weld of the stand-up the same back and stomach: one belly shape (the all-fours one,
     // FOURTOP), one seam (the all-fours FRONTSN and ease), so the welds differ only by the pose; and their colours are
@@ -1320,7 +1384,12 @@ writeFileSync(process.env.OUT || HERE + "../../src/js/clanker-model.js", `// Gen
     // b110: on the front the belly stops where it goes into the chest (searching up its column, in this pose), not at its
     // own top: standing, the all-fours belly's fuller top came out through the pecs. Every face is kept (keepAll), the
     // ones past a cut drawn flat on it, so each weld has the same faces and can take the first one's colours
-    if (steady) { const pr = yield* posed(torsoShellSteps(OUT.abdomen, form, pal, OUT.abdomen.origin || [0, 0, 0], "abdomen", top, { probe: true, sag: jb.sag, full: jb.full, peak: jb.peak, tuck: jb.tuck, shift: jb.shift, shiftK: jb.shiftK }, slice)), cr = yield* posed(torsoShellSteps(OUT.chest, form, pal, OUT.chest.origin || [0, 0, 0], "chest", undefined, { probe: true }, slice));
+    // For steady welds the chest cut is fixed in chest space. Keep its rows
+    // for the intersection search and its edge for the belly colour blend.
+    const chest = steady && tk !== 0 && chestProfiles.get(form);
+    let chestRows;
+    if (steady) { const pr = yield* posed(torsoShellSteps(OUT.abdomen, form, pal, OUT.abdomen.origin || [0, 0, 0], "abdomen", top, { probe: true, sag: jb.sag, full: jb.full, peak: jb.peak, tuck: jb.tuck, shift: jb.shift, shiftK: jb.shiftK }, slice)), cr = chest ? chest.rows : yield* posed(torsoShellSteps(OUT.chest, form, pal, OUT.chest.origin || [0, 0, 0], "chest", undefined, { probe: true }, slice));
+      chestRows = cr;
       const ob = OUT.abdomen.origin || [0, 0, 0], oc = OUT.chest.origin || [0, 0, 0], iC = M.invert(new Float32Array(16), Mc), C = CELL;
       const radAt = (rr, th) => { const u = (((th / (Math.PI * 2)) * TSIDES - 0.5) % TSIDES + TSIDES) % TSIDES, a = Math.floor(u), f = u - a; return rr.rad[a % TSIDES] * (1 - f) + rr.rad[(a + 1) % TSIDES] * f; };
       const inChest = (p) => { const q = tf(iC, tf(Mb, p)), y = q[1] / C - oc[1]; if (y < cr[0].y + 0.5 || y > cr[cr.length - 1].y + 0.5) return false;
@@ -1336,9 +1405,31 @@ writeFileSync(process.env.OUT || HERE + "../../src/js/clanker-model.js", `// Gen
       jc.cutHs = Array.from({ length: TSIDES }, (_, a) => { const w = wF(Math.sin(((a + 0.5) / TSIDES) * Math.PI * 2)); return G + (endC - G) * w; });
       jb.keepAll = jc.keepAll = true; }
     const split = ${process.env.WELDSPLIT === "1"}, bt = split ? torsoShell(OUT.abdomen, form, pal, OUT.abdomen.origin || [0, 0, 0], "abdomen", ${+(process.env.BELLYTOP || 0.7)}, "rows") : null;
-    const gc = yield* posed(torsoShellSteps(OUT.chest, form, pal, OUT.chest.origin || [0, 0, 0], "chest", undefined, jc, slice)); yield* posed(PAUSE(slice));
-    jb.toward = jc.edge;
+    const gc = chest ? null : yield* posed(torsoShellSteps(OUT.chest, form, pal, OUT.chest.origin || [0, 0, 0], "chest", undefined, jc, slice)); yield* posed(PAUSE(slice));
+    jb.toward = chest ? chest.edge : jc.edge;
     const gb = yield* posed(torsoShellSteps(OUT.abdomen, form, pal, OUT.abdomen.origin || [0, 0, 0], "abdomen", top, jb, slice)); yield* posed(PAUSE(slice));
+    // The rig takes the chest and the live sleeve from weld zero. Later
+    // poses need only the local belly and its cut edge. Only sleeve faces
+    // can change winding in the join below. Weld zero owns the mutable
+    // paint. Later welds share a face table while topology and pigments
+    // match. Widening the code form replaces the affected colour entries.
+    if (chest) {
+      const ref = MERGED.get(form + ":colors"), faces = chest.faces;
+      if (gb.faces.length !== chest.count) throw new Error("weld belly face count changed");
+      let reuse = !!faces;
+      for (let i = 0; i < gb.faces.length; i++) {
+        const f = gb.faces[i];
+        f.color = ref[i][0]; f.emissive = ref[i][1];
+        if (!reuse) continue;
+        const prev = faces[i];
+        if (prev.color !== f.color || prev.emissive !== f.emissive || prev.ang !== f.ang ||
+            prev.dash !== f.dash || prev.rain !== f.rain || prev.rainK !== f.rainK || prev.i.length !== f.i.length) reuse = false;
+        else for (let j = 0; j < f.i.length; j++) if (prev.i[j] !== f.i[j]) { reuse = false; break; }
+      }
+      if (reuse) gb.faces = faces;
+      else chest.faces = gb.faces;
+      return { belly: lightBelly(characterGeometry(gb)), live: { a: jb.edge.pts } };
+    }
     // (b107: the front as the pieces are shown apart: the belly and the chest whole, built as build() builds them)
     const fb = split ? torsoShell(OUT.abdomen, form, pal, OUT.abdomen.origin || [0, 0, 0], "abdomen", top, null) : null;
     const fc = split ? torsoShell(OUT.chest, form, pal, OUT.chest.origin || [0, 0, 0], "chest", undefined, ${process.env.EDGEBELLY !== "0"} ? { belly: bt[bt.length - 1] } : null) : null;
@@ -1390,9 +1481,18 @@ writeFileSync(process.env.OUT || HERE + "../../src/js/clanker-model.js", `// Gen
       const nrm = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]], nl = Math.hypot(...nrm) || 1;
       const dist = Math.hypot(c[0] - mid[0], c[1] - mid[1], c[2] - mid[2]), facing = (nrm[0] * back[0] + nrm[1] * back[1] + nrm[2] * back[2]) / nl;
       const side = (c[0] - mid[0]) * back[0] + (c[1] - mid[1]) * back[1] + (c[2] - mid[2]) * back[2]; const sn = facetSn(f.ang ?? 0); return { c, on: !f.dash && dist < R && side > ${+(process.env.BLURSIDE || 0.5)} * C && sn < FRONTSN, dist, k: backK(sn) }; });
-    const src = all.faces.map((f) => f.color.slice());
-    for (let i = 0; i < info.length; i++) { const I = info[i]; if (!I.on) continue; const sum = [0, 0, 0]; let n = 0;
-      for (let j = 0; j < info.length; j++) { const J = info[j]; if (!J.on) continue; if (Math.hypot(J.c[0] - I.c[0], J.c[1] - I.c[1], J.c[2] - I.c[2]) > R2) continue; for (let k = 0; k < 3; k++) sum[k] += src[j][k]; n++; }
+    // Only the first weld blurs, and only its back contributes. Preserve
+    // the exact summation order while slicing the quadratic neighbourhood scan.
+    const blur = [], src = new Array(info.length);
+    for (let i = 0; i < info.length; i++) if (info[i].on) { blur.push(i); src[i] = all.faces[i].color.slice(); }
+    for (let at = 0; at < blur.length; at++) {
+      if (slice && !(at & 31)) yield* posed(PAUSE(slice));
+      const i = blur[at], I = info[i], sum = [0, 0, 0]; let n = 0;
+      for (const j of blur) {
+        const J = info[j], dx = J.c[0] - I.c[0], dy = J.c[1] - I.c[1], dz = J.c[2] - I.c[2];
+        if (Math.abs(dx) > R2 || Math.abs(dy) > R2 || Math.abs(dz) > R2 || Math.hypot(dx, dy, dz) > R2) continue;
+        for (let k = 0; k < 3; k++) sum[k] += src[j][k]; n++;
+      }
       const w = ${+(process.env.BLURMIX || 0.8)} * (1 - I.dist / R) * I.k;
       // then the fur laid back over it (the smoothing evens out the bands but also the pattern): speckle, patches, light
       // hairs, dark strokes and the odd spot, by a hash of the face's place
@@ -1435,20 +1535,8 @@ writeFileSync(process.env.OUT || HERE + "../../src/js/clanker-model.js", `// Gen
         faces: sf.map((f) => { const P = f.i.map((i) => { const j = (i - vb - vc) * 3; return [wv[j], wv[j + 1], wv[j + 2]]; }); let nx = 0, ny = 0, nz = 0;
           for (let k = 0; k < P.length; k++) { const a = P[k], c = P[(k + 1) % P.length]; nx += (a[1] - c[1]) * (a[2] + c[2]); ny += (a[2] - c[2]) * (a[0] + c[0]); nz += (a[0] - c[0]) * (a[1] + c[1]); }
           return { color: f.color.slice(), emissive: f.emissive, n: [nx, ny, nz] }; }) };
-      // b122: the stomach's upper front lit as its front: where it curves in under the pecs its faces tilt up toward the
-      // sky and read as two light patches either side. Over its top UPLITSPAN, on the front half, each face's lighting
-      // normal has its upward part cut by up to UPLITK (the shape and colours unchanged; the renderers take normals over
-      // a face's own), eased in toward the top
-      const bellyG = piece(gbL, 0, nb, 0);
-      if (${process.env.UPLIT !== "0"}) { const V = bellyG.verts, N = new Array(V.length).fill(0); let y0 = 1e9, y1 = -1e9, zc = 0;
-        for (let i = 0; i < V.length; i += 3) { y0 = Math.min(y0, V[i + 1]); y1 = Math.max(y1, V[i + 1]); zc += V[i + 2]; } zc /= V.length / 3;
-        const span = (y1 - y0) * ${+(process.env.UPLITSPAN || 0.45)}, K = ${+(process.env.UPLITK || 0.85)};
-        for (const f of bellyG.faces) { let cy = 0, cz = 0, nx = 0, ny = 0, nz = 0; for (let k = 0; k < f.i.length; k++) { const a = f.i[k] * 3, c = f.i[(k + 1) % f.i.length] * 3; cy += V[a + 1]; cz += V[a + 2];
-            nx += (V[a + 1] - V[c + 1]) * (V[a + 2] + V[c + 2]); ny += (V[a + 2] - V[c + 2]) * (V[a] + V[c]); nz += (V[a] - V[c]) * (V[a + 1] + V[c + 1]); }
-          cy /= f.i.length; cz /= f.i.length; const l = Math.hypot(nx, ny, nz); if (!l || ny <= 0 || cz < zc) continue;
-          const x = Math.max(0, Math.min(1, (cy - (y1 - span)) / (span * 0.5))), w = K * x * x * (3 - 2 * x); if (!w) continue;
-          const m = [nx / l, ny / l * (1 - w), nz / l], ml = Math.hypot(...m) || 1; for (const i of f.i) { N[3 * i] = m[0] / ml; N[3 * i + 1] = m[1] / ml; N[3 * i + 2] = m[2] / ml; } }
-        bellyG.normals = N; }
+      const bellyG = lightBelly(piece(gbL, 0, nb, 0));
+      if (tk === 0) chestProfiles.set(form, { rows: chestRows, edge: jc.edge, count: nb });
       return { belly: bellyG, chest: piece(gcL, nb, nb + nc, vb), sleeve: piece(weld.verts, nb + nc, all.faces.length, vb + vc), live }; }
     return characterGeometry(${process.env.WELDSPLIT === "1"} ? merge(pick(all, (f) => f.sleeve || facetSn(f.ang ?? 0) < FRONTSN), pick(merge(fb, fc), (f) => facetSn(f.ang ?? 0) >= FRONTSN)) : all);
   };
@@ -1483,9 +1571,11 @@ writeFileSync(process.env.OUT || HERE + "../../src/js/clanker-model.js", `// Gen
       // foot or the back of the hand) and its angle round the limb. Each face's dash runs along that distance's slope in
       // the face, so a dash on the top of the foot points down the foot to the toes; the soles and palms underneath take
       // none)
-      const meshRain = (geom, U, rain, toLane, front = null, upTo = null) => { if (form !== "code" || !RAIN_ON || !rain) return; const V = geom.verts, nF = upTo === null ? geom.faces.length : upTo, lift = 0.03 * U, eps = 0.05 * U;
+      const meshRain = function* (geom, U, rain, toLane, front = null, upTo = null) { if (form !== "code" || !RAIN_ON || !rain) return; const V = geom.verts, nF = upTo === null ? geom.faces.length : upTo, lift = 0.03 * U, eps = 0.05 * U;
         let gx = 0, gy = 0, gz = 0; for (let i = 0; i < V.length; i += 3) { gx += V[i]; gy += V[i + 1]; gz += V[i + 2]; } const nv = V.length / 3; gx /= nv; gy /= nv; gz /= nv;
-        for (let fi = 0; fi < nF; fi++) { const f = geom.faces[fi]; if (f.dash || !f.i || f.i.length < 3) continue; const P = f.i.map((k) => [V[3 * k], V[3 * k + 1], V[3 * k + 2]]);
+        for (let fi = 0; fi < nF; fi++) {
+          if (slice && !(fi & 31)) yield* PAUSE(slice);
+          const f = geom.faces[fi]; if (f.dash || !f.i || f.i.length < 3) continue; const P = f.i.map((k) => [V[3 * k], V[3 * k + 1], V[3 * k + 2]]);
           let nx = 0, ny = 0, nz = 0; for (let a = 0; a < P.length; a++) { const p = P[a], q = P[(a + 1) % P.length]; nx += (p[1] - q[1]) * (p[2] + q[2]); ny += (p[2] - q[2]) * (p[0] + q[0]); nz += (p[0] - q[0]) * (p[1] + q[1]); }
           const nl = Math.hypot(nx, ny, nz); if (!nl) continue; nx /= nl; ny /= nl; nz /= nl;
           const c = [0, 1, 2].map((m) => P.reduce((t, p) => t + p[m], 0) / P.length); if (nx * (c[0] - gx) + ny * (c[1] - gy) + nz * (c[2] - gz) < 0) { nx = -nx; ny = -ny; nz = -nz; }
@@ -1555,7 +1645,7 @@ writeFileSync(process.env.OUT || HERE + "../../src/js/clanker-model.js", `// Gen
         JOINS.set(key, ring); return ring; };
       // the chest's bottom edge takes the belly's top colours (b102)
       const bellyTop = () => { const A = torsoShell(OUT.abdomen, form, pal, OUT.abdomen.origin || [0, 0, 0], "abdomen", ${+(process.env.BELLYTOP || 0.7)}, "rows"); return A[A.length - 1]; };
-      let g = shellTorso ? torsoShell(P, form, pal, o, id, undefined, id === "chest" && ${process.env.EDGEBELLY !== "0"} ? { belly: bellyTop() } : joinFor(${+(process.env.BELLYTOP || 0.7)})) : voxelGeometry(v, { unit: CELL, origin, ...pal });
+      let g = shellTorso ? yield* torsoShellSteps(P, form, pal, o, id, undefined, id === "chest" && ${process.env.EDGEBELLY !== "0"} ? { belly: bellyTop() } : joinFor(${+(process.env.BELLYTOP || 0.7)}), slice) : voxelGeometry(v, { unit: CELL, origin, ...pal });
       if (P.loft) {
         // The faceted shoulder (b31, b32): rings of SIDES points round a rounded square (a superellipse), three rings
         // to each span of the measured ones, so the facets are small; each facet's grey is the shoulder's fade at its
@@ -1648,7 +1738,9 @@ writeFileSync(process.env.OUT || HERE + "../../src/js/clanker-model.js", `// Gen
         // points it adds on the ring are on its straight edges, so the side's top band takes them too
         const capSub = SIDES % 4 === 0 && ${process.env.TILECAP !== "0"} && ${process.env.PLAINCAP === "1" ? "false" : "true"} ? ${+(process.env.CAPSUB || 1)} : 1;
         const capMid = (ring, j, k) => { const a = ring[j], b = ring[(j + 1) % SIDES]; return [a[0] + (b[0] - a[0]) * (k / capSub), a[1] + (b[1] - a[1]) * (k / capSub), a[2] + (b[2] - a[2]) * (k / capSub)]; };
+        // The glyph form builds during play. Yield between rings of the limb.
         for (let i = 0; i + 1 < pts.length; i++) {
+          if (slice && !(i & 3)) yield* PAUSE(slice);
           const ca = rings[i], cb = rings[i + 1], mx = (ca[4] + cb[4]) / 2, mz = (ca[5] + cb[5]) / 2;
           for (let j = 0; j < SIDES; j++) {
             const n = (j + 1) % SIDES, q = [pts[i][j], pts[i][n], pts[i + 1][n], pts[i + 1][j]];
@@ -1891,14 +1983,16 @@ writeFileSync(process.env.OUT || HERE + "../../src/js/clanker-model.js", `// Gen
         // (b176: in the glyph form the fist glows as the forearm's lowest facets do, from the same grey (GLOW eased
         // between greys), so the hand is as bright as the arm above it)
         if (form === "code") { const gv = Math.max(0, Math.min(11, base + 0.3)), ga = Math.floor(gv), gb = Math.min(11, ga + 1), e = Math.min(1, ${LIMBGLOW} * (GLOW[ga] + (GLOW[gb] - GLOW[ga]) * (gv - ga)) + 0.1); for (const f of h.faces) f.emissive = Math.max(f.emissive || 0, e); }
-        meshRain(h, CELL, P.rain, (p) => { const lx = p[0] / CELL - o[0] - P.rain.cx, lz = p[2] / CELL - o[2] - P.rain.cz; return [p[1] / CELL - o[1] - Math.max(0, Math.hypot(lx, lz) - P.rain.R), Math.atan2(lz, lx)]; });
+        yield* meshRain(h, CELL, P.rain, (p) => { const lx = p[0] / CELL - o[0] - P.rain.cx, lz = p[2] / CELL - o[2] - P.rain.cz; return [p[1] / CELL - o[1] - Math.max(0, Math.hypot(lx, lz) - P.rain.R), Math.atan2(lz, lx)]; });
         g = merge(g, h);
       }
       if (P.foot) {
         // the foot (b53): a faceted gorilla foot in the world's frame (sole flat, toes forward), then carried into the
         // shin's frame: a long body from heel to toes, a big toe set apart on the inner side, and four short toes
         const F = P.foot, A0 = F.ank, [x0, x1, y00, z0, z1] = F.box, y0 = y00 - ${FOOTDROP}, w = x1 - x0, cx = (x0 + x1) / 2, Lz = z1 - z0, H = Math.max(2, F.ank[1] - y0 + 0.8), inn = F.inner;
-        const gfoot = ${+(process.env.FOOTSKIN || 2.4)} + 0.3, fcol = (v) => { v = Math.max(0, Math.min(11, v)); const a = Math.floor(v), b = Math.min(11, a + 1), t = v - a, ha = pal.palette[a], hb = pal.palette[b];
+        // Warmer bare skin on the sole and toes, with lighter nails. Keep the ankle in the shin's fur.
+        const skin = form === "code" ? pal.palette : ["#121116", "#1b191e", "#242127", "#302c32", "#3a363c", "#464349", "#535259", "#65656d", "#787b85", "#8c909b", "#a6a9b2", "#bbbec7"];
+        const gfoot = ${+(process.env.FOOTSKIN || 3.1)} + 0.3, fcol = (v, palette = skin) => { v = Math.max(0, Math.min(11, v)); const a = Math.floor(v), b = Math.min(11, a + 1), t = v - a, ha = palette[a], hb = palette[b];
           return "#" + [1, 3, 5].map((n) => Math.round(parseInt(ha.slice(n, n + 2), 16) * (1 - t) + parseInt(hb.slice(n, n + 2), 16) * t).toString(16).padStart(2, "0")).join(""); };
         const part = (secs, grey) => {
           // secs: [along z, half width, bottom, top, centre x]; built as a loft along y, then turned so y runs along z
@@ -1915,9 +2009,9 @@ writeFileSync(process.env.OUT || HERE + "../../src/js/clanker-model.js", `// Gen
         // (b181: the front of the foot and the toes were flat: the foot's front sections FOOTTHICK times taller (the ball,
         // the knuckle and the tip of the forefoot), and the toes, their nails and the big toe TOETHICK times taller, about the sole)
         const FT = ${+(process.env.FOOTTHICK ?? 1.3)}, TT = ${+(process.env.TOETHICK ?? 1.35)};
-        const S = ${+(process.env.FOOTSIZE || 1)}, fx = A0[0], zh = A0[2] - 2.6 * S, zb = zh + 7.0 * S, HS = ${+(process.env.HALLUX || 28)} * Math.PI / 180;
-        const body = part([[zh, 1.35 * S, y0 + 0.4, y0 + H * 0.7, fx], [zh + 0.55 * S, 1.75 * S, y0 + 0.05, y0 + H * 0.92, fx], [zh + 2.6 * S, 1.85 * S, y0, y0 + H, fx],
-          [zh + 4.8 * S, 2.05 * S, y0, y0 + H * Math.min(0.95, 0.6 * FT), fx - inn * 0.2 * S], [zb, 2.0 * S, y0, y0 + H * 0.42 * FT, fx - inn * 0.35 * S], [zb + 0.45 * S, 1.75 * S, y0 + 0.08, y0 + H * 0.3 * FT, fx - inn * 0.4 * S]], gfoot);
+        const S = ${+(process.env.FOOTSIZE || 1.075)}, fx = A0[0], zh = A0[2] - 2.6 * S, zb = zh + 7.0 * S, HS = ${+(process.env.HALLUX || 35)} * Math.PI / 180;
+        const body = part([[zh, 0.94 * S, y0 + 0.51, y0 + H * 0.64, fx], [zh + 0.55 * S, 1.75 * S, y0 + 0.05, y0 + H * 0.92, fx], [zh + 2.6 * S, 1.8 * S, y0, y0 + H * 1.12, fx],
+          [zh + 4.8 * S, 1.89 * S, y0 + 0.17, y0 + H * Math.min(0.95, 0.6 * FT), fx - inn * 0.2 * S], [zb, 2.0 * S, y0, y0 + H * 0.42 * FT, fx - inn * 0.35 * S], [zb + 0.45 * S, 1.75 * S, y0 + 0.08, y0 + H * 0.3 * FT, fx - inn * 0.4 * S]], gfoot);
         // a digit along its own axis from its base (bx, bz), turned ang radians toward the inner side
         const digit = (bx, bz, ang, secs, grey) => { const L = part(secs.map(([u, hw, b, t]) => [u, hw, b, t, 0]), grey), V = L.verts, c = Math.cos(ang), sn = Math.sin(ang);
           for (let i = 0; i < V.length; i += 3) { const x = V[i], u = V[i + 2]; V[i] = bx + x * c + u * inn * sn; V[i + 2] = bz - x * inn * sn + u * c; }
@@ -1927,32 +2021,32 @@ writeFileSync(process.env.OUT || HERE + "../../src/js/clanker-model.js", `// Gen
         // shin's lowest full ring, in the shin's own fur colour, so the shin always meets the foot whatever its tilt
         const SR = (P.loft ? Math.min(P.loft.sections[0][1], P.loft.sections[0][2]) : 1.5) * ${+(process.env.ANKLEFIT || 1)};
         const collar = BL.heroBody.loft(BL.models.geometry(), [[y0 + H * 0.5, SR, SR, 0.4 * SR, A0[0], A0[2]], [A0[1], SR, SR, 0.4 * SR, A0[0], A0[2]], [A0[1] + 0.5, SR * 0.85, SR * 0.85, 0.4 * SR, A0[0], A0[2]]],
-          fcol(Math.min(${+(process.env.ARMTOP || 4.4)}, (P.loft ? P.loft.greys[0] : 2))));
+          fcol(Math.min(${+(process.env.ARMTOP || 4.4)}, (P.loft ? P.loft.greys[0] : 2)), pal.palette));
         let gf = merge(body, collar);
         // the four short toes, toe 2 (inner) to toe 5 (outer), splaying a little; the fifth set back
         // (b146: every toe TOELEN longer, and the fifth (outer) toe fuller, PINKYR thick and PINKYLEN long, set back only
         // PINKYBACK, so it fills the outer corner of the foot's knuckle instead of sitting small behind the rest)
-        const TL = ${+(process.env.TOELEN ?? 1.475)}, TOES = [[1.3, 1.65 * TL, 0.5, 0.02], [0.4, 1.85 * TL, 0.52, -0.02], [-0.5, 1.7 * TL, 0.49, -0.07], [-1.35, ${+(process.env.PINKYLEN ?? 1.62)} * TL, ${+(process.env.PINKYR ?? 0.5)}, -0.14]];
+        const TL = ${+(process.env.TOELEN ?? 1.475)}, TOES = [[1.3, 1.88 * TL, 0.55, 0.09], [0.4, 1.97 * TL, 0.53, -0.01], [-0.5, 1.78 * TL, 0.5, -0.12], [-1.35, ${+(process.env.PINKYLEN ?? 1.49)} * TL, ${+(process.env.PINKYR ?? 0.5)}, -0.22]];
         // (b170: the toes, from here on, too small to carry the glyphs: the foot's rain stops at them)
         const toeFrom = gf.faces.length, toeV = gf.verts.length;
         for (const [k, [ox, len, r, a]] of TOES.entries()) {
           const bz = zb - (k === 3 ? ${+(process.env.PINKYBACK ?? 0.15)} : k === 0 ? 0.1 : 0) * S - 0.3 * S, bx = fx + inn * ox * S;
-          gf = merge(gf, digit(bx, bz, a, toe(len * S, r * S, y0, y0 + 1.05 * S), ${+(process.env.FOOTSKIN || 2.4)}));
+          gf = merge(gf, digit(bx, bz, a, toe(len * S, r * S, y0, y0 + 1.05 * S), ${+(process.env.FOOTSKIN || 3.1)}));
           // its flat nail, a shade lighter, over the tip
-          gf = merge(gf, digit(bx + inn * Math.sin(a) * (len - 0.3) * S, bz + Math.cos(a) * (len - 0.3) * S, a, [[-0.2 * S, 0.22 * S, y0 + 0.42 * S, y0 + 0.6 * S], [0.25 * S, 0.18 * S, y0 + 0.36 * S, y0 + 0.5 * S]], 4.2));
+          gf = merge(gf, digit(bx + inn * Math.sin(a) * (len - 0.3) * S, bz + Math.cos(a) * (len - 0.3) * S, a, [[-0.2 * S, 0.22 * S, y0 + 0.42 * S, y0 + 0.6 * S], [0.25 * S, 0.18 * S, y0 + 0.36 * S, y0 + 0.5 * S]], 5.5));
         }
         // the big toe: from the inner side behind the ball, thick, angled away, its tip a rounded pad on the ground
-        // (b153: the big toe brought in a little: HALLUX 28 (was 32) and its base HALLUXIN 1.475 blocks out (was 1.55))
+        // (b153: the big toe brought in a little: HALLUX degrees and its base HALLUXIN 1.475 blocks out (was 1.55))
         { const bx = fx + inn * ${+(process.env.HALLUXIN ?? 1.475)} * S, bz = zh + 4.4 * S, len = 3.0 * S;
-          gf = merge(gf, digit(bx, bz, HS, [[0, 0.78 * S, y0, y0 + 1.45 * S], [1.2 * S, 0.64 * S, y0, y0 + 1.1 * S], [2.3 * S, 0.62 * S, y0, y0 + 1.0 * S], [len, 0.4 * S, y0 + 0.06 * S, y0 + 0.62 * S]], ${+(process.env.FOOTSKIN || 2.4)}));
-          gf = merge(gf, digit(bx + inn * Math.sin(HS) * (len - 0.4 * S), bz + Math.cos(HS) * (len - 0.4 * S), HS, [[-0.25 * S, 0.3 * S, y0 + 0.58 * S, y0 + 0.82 * S], [0.3 * S, 0.24 * S, y0 + 0.48 * S, y0 + 0.68 * S]], 4.2)); }
+          gf = merge(gf, digit(bx, bz, HS, [[0, 0.78 * S, y0, y0 + 1.45 * S], [1.2 * S, 0.64 * S, y0, y0 + 1.1 * S], [2.3 * S, 0.62 * S, y0, y0 + 1.0 * S], [len, 0.4 * S, y0 + 0.06 * S, y0 + 0.62 * S]], ${+(process.env.FOOTSKIN || 3.1)}));
+          gf = merge(gf, digit(bx + inn * Math.sin(HS) * (len - 0.4 * S), bz + Math.cos(HS) * (len - 0.4 * S), HS, [[-0.25 * S, 0.3 * S, y0 + 0.58 * S, y0 + 0.82 * S], [0.3 * S, 0.24 * S, y0 + 0.48 * S, y0 + 0.68 * S]], 5.5)); }
         // its own part (b53), about the ankle in the world's axes: pose() keeps it level whatever the shin does, so the
         // sole stays flat on the ground standing too
         // (straight down on the foot is the world's down, the foot kept level whatever the shin does; ankY sets it to meet
         // the shin's lanes at the ankle)
         const ankY = qrot(qinv(F.rest), [F.ank[0] - F.joint[0], F.ank[1] - F.joint[1], F.ank[2] - F.joint[2]])[1] - o[1] - F.ank[1];
         { const V = gf.verts; for (let i = toeV; i < V.length; i += 3) V[i + 1] = y0 + (V[i + 1] - y0) * TT; }
-        meshRain(gf, 1, P.rain, (p) => { const l = qrot(qinv(F.rest), [p[0] - F.joint[0], p[1] - F.joint[1], p[2] - F.joint[2]]), lx = l[0] - o[0] - P.rain.cx, lz = l[2] - o[2] - P.rain.cz; return [l[1] - o[1] - Math.max(0, Math.hypot(lx, lz) - P.rain.R), Math.atan2(lz, lx), p[1] + ankY]; }, (() => { const fw = qrot(qinv(F.rest), [0, 0, 1]); return Math.atan2(fw[2], fw[0]); })(), toeFrom);
+        yield* meshRain(gf, 1, P.rain, (p) => { const l = qrot(qinv(F.rest), [p[0] - F.joint[0], p[1] - F.joint[1], p[2] - F.joint[2]]), lx = l[0] - o[0] - P.rain.cx, lz = l[2] - o[2] - P.rain.cz; return [l[1] - o[1] - Math.max(0, Math.hypot(lx, lz) - P.rain.R), Math.atan2(lz, lx), p[1] + ankY]; }, (() => { const fw = qrot(qinv(F.rest), [0, 0, 1]); return Math.atan2(fw[2], fw[0]); })(), toeFrom);
         const V = gf.verts, A = F.ank;
         for (let i = 0; i < V.length; i += 3) { V[i] = (V[i] - A[0]) * CELL; V[i + 1] = (V[i + 1] - A[1]) * CELL; V[i + 2] = (V[i + 2] - A[2]) * CELL; }
         if (form === "code") for (const f of gf.faces) f.emissive = Math.max(f.emissive || 0, 0.25);
@@ -2088,15 +2182,63 @@ writeFileSync(process.env.OUT || HERE + "../../src/js/clanker-model.js", `// Gen
         // b112: the sleeve live, one mesh of this gorilla's own, its points worked out from the belly's and the chest's
         // poses every time pose() runs (dynamic: the renderer re-reads its positions when its revision moves), so it
         // joins the two exactly in every pose and the chest moves smoothly; its colours and windings are the first weld's
-        const L0 = MERGED.get(form + ":0").live, N = ${+(process.env.WELDRINGS || 6)}, T = TSIDES, F = N * T, g = { verts: new Array(F * 12).fill(0), faces: [], lines: [], dynamic: true, smooth: true, revision: 0 };
+        const L0 = MERGED.get(form + ":0").live, W = Math.round(L0.faces.length / TSIDES), N = form === "code" ? SLEEVEROWS : ${+(process.env.WELDRINGS || 6)}, T = TSIDES, F = N * T, g = { verts: new Array(F * 12).fill(0), faces: [], lines: [], dynamic: true, smooth: true, revision: 0 };
         const map = new Int32Array(F * 4); r.sleeveLive = { g, map, b: L0.b, tan: L0.tan, ring: new Float64Array((N + 1) * T * 3), N, T };
         for (let k = 0; k < N; k++) for (let a = 0; a < T; a++) { const f = k * T + a, b = (a + 1) % T, corners = [k * T + a, k * T + b, (k + 1) * T + b, (k + 1) * T + a];
-          for (let c = 0; c < 4; c++) map[f * 4 + c] = corners[c]; g.faces.push({ i: [f * 4, f * 4 + 1, f * 4 + 2, f * 4 + 3], color: L0.faces[f].color.slice(), emissive: L0.faces[f].emissive }); }
+          for (let c = 0; c < 4; c++) map[f * 4 + c] = corners[c]; const f0 = Math.min(W - 1, Math.round(k * W / N)) * T + a; g.faces.push({ i: [f * 4, f * 4 + 1, f * 4 + 2, f * 4 + 3], color: L0.faces[f0].color.slice(), emissive: L0.faces[f0].emissive }); }
         r.sleeveNode = createNode({ geometry: characterGeometry(g) }); r.sleeveNode.quaternion = [0, 0, 0, 1]; r.sleeveNode.visible = false; addChild(r.abdomen, r.sleeveNode);
         // the windings: each face turned to match the first weld's at its own pose
         pose(r, 0, null, null, 0); const V = g.verts;
         g.faces.forEach((f, n) => { let nx = 0, ny = 0, nz = 0; for (let c = 0; c < 4; c++) { const a = f.i[c] * 3, e = f.i[(c + 1) % 4] * 3; nx += (V[a + 1] - V[e + 1]) * (V[a + 2] + V[e + 2]); ny += (V[a + 2] - V[e + 2]) * (V[a] + V[e]); nz += (V[a] - V[e]) * (V[a + 1] + V[e + 1]); }
-          const R = L0.faces[n].n; if (nx * R[0] + ny * R[1] + nz * R[2] < 0) f.i.reverse(); });
+          const R = L0.faces[Math.min(W - 1, Math.round(Math.floor(n / T) * W / N)) * T + n % T].n; if (nx * R[0] + ny * R[1] + nz * R[2] < 0) f.i.reverse(); });
+        // (in the code form the sleeve is SLEEVEROWS rows a block tall on the torso's columns, the grid the belly's tiles lie on, and each tile is the colour and glow of a tile at its angle round
+        // the body from the belly's top SLEEVEPOOL or the chest's bottom CHESTPOOL, the chest's the more often the higher the
+        // row, so the silver widens from the belly's into the chest's, a row
+        // picked by a hash of the tile, so it varies tile to tile as the belly does; its back is BACKLIGHT of that, as it
+        // takes more light than the belly, measured on screen. The first weld's six thin rings, coloured by blending the
+        // belly's into the chest's, read as a soft bright band across the back)
+        if (form === "code") { const B = W0.belly, BV = B.verts, top = [];
+          // (angles round each piece's own oval, its middle and half-width and half-depth from its bounds, so the belly's
+          // swell and the sleeve's narrower waist still line up column for column)
+          const oval = (A) => { let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9; for (let v = 0; v < A.length; v += 3) { x0 = Math.min(x0, A[v]); x1 = Math.max(x1, A[v]); z0 = Math.min(z0, A[v + 2]); z1 = Math.max(z1, A[v + 2]); }
+            const mx = (x0 + x1) / 2, mz = (z0 + z1) / 2, hx = (x1 - x0) / 2 || 1, hz = (z1 - z0) / 2 || 1; return (x, z) => Math.atan2((z - mz) / hz, (x - mx) / hx); };
+          const bAng = oval(BV);
+          const tiles = (G, ang, low) => { const GV = G.verts, out = [];
+            for (const gf of G.faces) { if (gf.rain !== undefined || gf.dash || gf.i.length < 3) continue; let cx = 0, cy = 0, cz = 0;
+              for (const i of gf.i) { cx += GV[i * 3]; cy += GV[i * 3 + 1]; cz += GV[i * 3 + 2]; } const m = gf.i.length;
+              out.push({ cy: low ? -cy / m : cy / m, ang: ang(cx / m, cz / m), color: gf.color, emissive: gf.emissive }); } return out; };
+          // (the chest's tiles kept as they were before its back is toned below, so every gorilla of the form takes the same)
+          const chestTop = !W0.chest ? [] : W0.chest.sleeveTiles || (W0.chest.sleeveTiles = tiles(W0.chest, oval(W0.chest.verts), true));
+          for (const bf of B.faces) { if (bf.rain !== undefined || bf.dash || bf.i.length < 3) continue; let cx = 0, cy = 0, cz = 0;
+            for (const i of bf.i) { cx += BV[i * 3]; cy += BV[i * 3 + 1]; cz += BV[i * 3 + 2]; } const m = bf.i.length;
+            top.push({ cy: cy / m, ang: bAng(cx / m, cz / m), color: bf.color, emissive: bf.emissive }); }
+          const dang = (x, y) => { const d = Math.abs(x - y) % (Math.PI * 2); return Math.min(d, Math.PI * 2 - d); };
+          const sAng = oval(V);
+          g.faces.forEach((f, n) => { let cx = 0, cz = 0; for (const i of f.i) { cx += V[i * 3]; cz += V[i * 3 + 2]; } const ang = sAng(cx / 4, cz / 4);
+            const k = Math.floor(n / T), pool = chestTop.length && rmix(n, 73) < (k + 0.5) / N ? chestTop : top;
+            const L = L0.faces[Math.min(W - 1, Math.round(Math.floor(n / T) * W / N)) * T + n % T].n, l = Math.hypot(L[0], L[1], L[2]) || 1, kb = Math.max(0, Math.min(1, (-L[2] / l - 0.2) / 0.25));
+            let dmin = 1e9, ymax = -1e9; for (const q of pool) dmin = Math.min(dmin, dang(q.ang, ang)); const near = (q) => dang(q.ang, ang) <= dmin + 0.03;
+            for (const q of pool) if (near(q)) ymax = Math.max(ymax, q.cy); const depth = pool === top ? SLEEVEPOOL : CHESTPOOL, ok = (q) => near(q) && q.cy >= ymax - depth; let c = 0; for (const q of pool) if (ok(q)) c++;
+            let pick = Math.floor(rmix(n, 61) * c); for (const q of pool) if (ok(q) && pick-- === 0) {
+              const t = 1 - (1 - BACKLIGHT) * kb; f.color = q.color.map((v) => v * t); f.emissive = q.emissive * t; break; } });
+          // (the silver widened and softened on all three: a tile WIDEN0 to WIDEN1 round from the middle of the back is
+          // blended toward one of the belly's middle tiles, by up to WIDENK at the silver's edge easing to none, so the silver
+          // reaches further round and fades into the green instead of stopping at it; a tile already brighter is kept. The
+          // belly's and the chest's once for the form, the belly's colour table too, which its other weld steps copy)
+          const BACK = -Math.PI / 2, core = top.filter((q) => dang(q.ang, BACK) < 0.2), lumOf = (c) => c[0] * 0.3 + c[1] * 0.59 + c[2] * 0.11;
+          const widen = (f, d, n, t, also) => { if (f.rain !== undefined || f.dash || !core.length || d <= WIDEN0 || d >= WIDEN1) return;
+            const x = (d - WIDEN0) / (WIDEN1 - WIDEN0), b = WIDENK * (1 - x * x * (3 - 2 * x)), q = core[Math.floor(rmix(n, 83) * core.length)];
+            if (lumOf(q.color) * t <= lumOf(f.color)) return; f.color = f.color.map((v, m) => v + (q.color[m] * t - v) * b); f.emissive += (q.emissive * t - f.emissive) * b;
+            if (also) { also[0] = f.color.slice(); also[1] = f.emissive; } };
+          const faceAng = (G, ang, f) => { const GV = G.verts; let cx = 0, cz = 0; for (const i of f.i) { cx += GV[i * 3]; cz += GV[i * 3 + 2]; } return ang(cx / f.i.length, cz / f.i.length); };
+          g.faces.forEach((f, n) => widen(f, dang(faceAng(g, sAng, f), BACK), n, BACKLIGHT));
+          if (!B.widened) { B.widened = true; const ref = MERGED.get(form + ":colors"); B.faces.forEach((f, n) => widen(f, dang(faceAng(B, bAng, f), BACK), n + 7, 1, ref && ref[n])); }
+          // (the chest's back, its own tiles on the same kind of grid, toned the same way, once for the form's shared chest)
+          const C = W0.chest; if (C && !C.tonedBack) { C.tonedBack = true; const cAng = oval(C.verts); C.faces.forEach((f, n) => widen(f, dang(faceAng(C, cAng, f), BACK), n + 13, 1)); const CV = C.verts; let czc = 0; for (let v = 2; v < CV.length; v += 3) czc += CV[v]; czc /= CV.length / 3;
+            for (const cf of C.faces) { if (cf.rain !== undefined || cf.dash || cf.i.length < 3) continue; let nx = 0, ny = 0, nz = 0, cz = 0;
+              for (let c = 0; c < cf.i.length; c++) { const a = cf.i[c] * 3, e = cf.i[(c + 1) % cf.i.length] * 3; cz += CV[a + 2]; nx += (CV[a + 1] - CV[e + 1]) * (CV[a + 2] + CV[e + 2]); ny += (CV[a + 2] - CV[e + 2]) * (CV[a] + CV[e]); nz += (CV[a] - CV[e]) * (CV[a + 1] + CV[e + 1]); }
+              if (cz / cf.i.length >= czc) continue; if (nz > 0) nz = -nz; const l = Math.hypot(nx, ny, nz) || 1, kb = Math.max(0, Math.min(1, (-nz / l - 0.2) / 0.25));
+              if (!kb) continue; const t = 1 - (1 - CHESTLIGHT) * kb; cf.color = cf.color.map((v) => v * t); cf.emissive *= t; } } }
       }
     }
     // b175: the glyph form's whole body glows brighter: every face's glow CODEGLOW times its own plus CODEGLOWADD (at
@@ -2111,11 +2253,61 @@ writeFileSync(process.env.OUT || HERE + "../../src/js/clanker-model.js", `// Gen
         n.geometry = src.main; const L = createNode({ geometry: null }); L.quaternion = [0, 0, 0, 1]; addChild(n, L); hosts.push([n, L]); };
       walkR(r.root);
       for (const k of ["chestGeo", "chestWeld"]) if (r[k]) { const src = rainSplit(r[k]); if (src) r[k] = src.main; }
-      r.rainHosts = hosts; }
+      r.rainHosts = hosts;
+      // (the sleeve between the belly and the chest takes the torso's lanes too, on the same columns, in its own dynamic mesh laid on the sleeve's column wherever pose() last put it, a cell drawn only while
+      // a drop lights it (its quad folded to a point otherwise), in the head's, the trail's or the tail's colour)
+      const S = r.sleeveLive, bs = S && rainSrcOf.get(r.weldGeos[0]), cs = S && r.chestWeld && rainSrcOf.get(r.chestWeld);
+      if (bs && cs) { const cells = [], T = S.T, N = S.N;
+        // (the belly's and the chest's cells are numbered straight through, the sleeve's height left out, so each of its
+        // lanes falls on its own, as each limb's does: as many cells as the belly's spacing fits up the sleeve)
+        let gap = 0; for (const L of bs.lanes.values()) { const ks = [...L.keys()].sort((x, y) => x - y); for (let i = 1; i < ks.length && !gap; i++) if (ks[i] === ks[i - 1] + 1) {
+          const cy = (k) => { let y = 0, c = 0; for (const pts of L.get(k)) for (const p of pts) { y += p[1]; c++; } return y / c; }; gap = Math.abs(cy(ks[i]) - cy(ks[i - 1])); } if (gap) break; }
+        let hgt = 0; for (let a = 0; a < T; a++) hgt += Math.abs(S.ring[(N * T + a) * 3 + 1] - S.ring[a * 3 + 1]); hgt /= T;
+        const n = gap ? Math.max(1, Math.round(hgt / gap)) : 0;
+        for (const key of bs.lanes.keys()) { if (!cs.lanes.has(key)) continue; const a = +key.slice(6), sk = "sleeve:" + key; RAINEXT.set(sk, [0, n - 1]);
+          for (let i = 0; i < n; i++) cells.push({ key: sk, k: i, a, v0: (i + 0.5 - 0.3) / n, v1: (i + 0.5 + 0.3) / n, flip: S.g.faces[a].i[0] !== a * 4 }); }
+        const tmp = BL.models.geometry(), LOOK = [["#e4ffe0", 1], ["#7dff66", 0.95], ["#3fb83a", 0.7]];
+        for (const [hex, e] of LOOK) BL.heroBody.poly(tmp, [[0, 0, 0], [1, 0, 0], [1, 1, 0]], hex, null, e);
+        if (cells.length) { const Q = cells.length * 3, g = { verts: new Array(Q * 12).fill(0), faces: [], lines: [], dynamic: true, smooth: true, revision: 0 };
+        for (let q = 0; q < Q; q++) { const i = [q * 4, q * 4 + 1, q * 4 + 2, q * 4 + 3]; if (cells[Math.floor(q / 3)].flip) i.reverse(); const t = tmp.faces[q % 3];
+          g.faces.push({ i, color: t.color.slice(), emissive: t.emissive }); }
+        const node = createNode({ geometry: characterGeometry(g) }); node.quaternion = [0, 0, 0, 1]; node.visible = false; addChild(r.abdomen, node);
+        const shown = new Int8Array(cells.length).fill(-1), byKey = new Map(); cells.forEach((c, n) => { let m = byKey.get(c.key); if (!m) byKey.set(c.key, m = new Map()); m.set(c.k, n); });
+        // a point on the sleeve: around its column a from u 0 to 1, up its rings from v 0 (the belly's edge) to 1, lifted off it
+        // (read from the sleeve's own corners, as drawn: pose() writes them, and so does clankerBody.sync for a drawn gorilla,
+        // which never runs pose(), so its ring is not the shape shown; ring k, column a is face k's corner 0, the top ring
+        // the last face's corner 3)
+        const RV = S.g.verts, ri = (k, a) => (k < N ? (k * T + a) * 4 : ((N - 1) * T + a) * 4 + 3) * 3;
+        const P = [0, 0, 0], PUSH = [0, 0, 0], at = (a, u, v) => { const b = (a + 1) % T, h = v * N, k = Math.min(N - 1, Math.floor(h)), w = h - k;
+          for (let m = 0; m < 3; m++) { const p00 = RV[ri(k, a) + m], p01 = RV[ri(k, b) + m], p10 = RV[ri(k + 1, a) + m], p11 = RV[ri(k + 1, b) + m];
+            P[m] = (p00 * (1 - u) + p01 * u) * (1 - w) + (p10 * (1 - u) + p11 * u) * w; } return P; };
+        const V = g.verts, put = (o, p) => { V[o] = p[0]; V[o + 1] = p[1]; V[o + 2] = p[2]; }, U0 = 0.5 - SLEEVERAINW / 2, U1 = 0.5 + SLEEVERAINW / 2;
+        const place = () => { node.visible = r.sleeveNode.visible; if (!node.visible) return;
+          for (let n = 0; n < cells.length; n++) { const c = cells[n];
+            for (let s3 = 0; s3 < 3; s3++) { const o = (n * 3 + s3) * 12;
+              if (shown[n] !== s3) { const p = at(c.a, 0.5, (c.v0 + c.v1) / 2); for (let m = 0; m < 4; m++) put(o + m * 3, p); continue; }
+              put(o, at(c.a, U0, c.v0)); put(o + 3, at(c.a, U1, c.v0)); put(o + 6, at(c.a, U1, c.v1)); put(o + 9, at(c.a, U0, c.v1)); } }
+          // (lifted off the sleeve along each quad's own normal)
+          for (let q = 0; q < Q; q++) { const o = q * 12, ex = V[o + 3] - V[o], ey = V[o + 4] - V[o + 1], ez = V[o + 5] - V[o + 2], fx = V[o + 9] - V[o], fy = V[o + 10] - V[o + 1], fz = V[o + 11] - V[o + 2];
+            let nx = ey * fz - ez * fy, ny = ez * fx - ex * fz, nz = ex * fy - ey * fx; const l = Math.hypot(nx, ny, nz); if (!l) continue; const d = (cells[Math.floor(q / 3)].flip ? -1 : 1) * CELL * 0.05 / l;
+            for (let m = 0; m < 4; m++) { V[o + m * 3] += nx * d; V[o + m * 3 + 1] += ny * d; V[o + m * 3 + 2] += nz * d; } }
+          // (and under a jacket each dash set just outside it, as the dresser says, S.rainPush)
+          if (S.rainPush) for (let q = 0; q < Q; q++) { const o = q * 12; if (V[o] === V[o + 3] && V[o + 1] === V[o + 4] && V[o + 2] === V[o + 5]) continue;
+            if (!S.rainPush((V[o] + V[o + 6]) / 2, (V[o + 1] + V[o + 7]) / 2, (V[o + 2] + V[o + 8]) / 2, PUSH)) continue;
+            for (let m = 0; m < 4; m++) { V[o + m * 3] += PUSH[0]; V[o + m * 3 + 1] += PUSH[1]; V[o + m * 3 + 2] += PUSH[2]; } }
+          g.revision++; };
+        let lastF = -1; const lit = (k, a, Tl) => { const m = byKey.get(litKey); const n = m && m.get(k); if (n === undefined) return; const t = Tl > 2 ? (a - 1) / (Tl - 2) : 0; shown[n] = a === 0 ? 0 : t < 0.5 ? 1 : 2; };
+        let litKey = "";
+        const keys = [...byKey.keys()];
+        S.rainFrame = (f) => { if (f === lastF) return; lastF = f; shown.fill(-1); for (let i = 0; i < keys.length; i++) { litKey = keys[i]; rainLit(litKey, f, lit); } place(); };
+        S.rainPlace = place; S.rainNode = node; } } }
     r.rain = (time) => { if (!r.rainHosts) return; const f = Math.floor(Math.max(0, time) * RFPS) % RN;
       // (a host painted over, as the NPC ghost's twin is, names the mesh it restyles; its rain takes the same look)
-      for (const [n, L] of r.rainHosts) { const g = n.geometry, base = g && g.restyled || g, src = n.visible && rainSrcOf.get(base), frame = src ? rainFrame(src, f) : null;
-        L.geometry = frame && base !== g ? g.restyle(frame) : frame; } };
+      // (a belly weld step other than the first, which the body shows standing, is split the first time it shows: only the
+      // first was split here, so a standing body's belly had no rain)
+      for (const [n, L] of r.rainHosts) { const g = n.geometry, base = g && g.restyled || g, src = n.visible && base && (rainSrcOf.has(base) ? rainSrcOf.get(base) : rainSplit(base)), frame = src ? rainFrame(src, f) : null;
+        L.geometry = frame && base !== g ? g.restyle(frame) : frame; }
+      if (r.sleeveLive && r.sleeveLive.rainFrame) r.sleeveLive.rainFrame(f); };
     // (standing it once queues the standing weld rather than building it here; the rig is left on all fours)
     poseSoon(r, 1); pose(r, 0); return r;
   };
@@ -2124,7 +2316,7 @@ writeFileSync(process.env.OUT || HERE + "../../src/js/clanker-model.js", `// Gen
   const BUILDERS = {};
   const weldAt = (r, k) => { let g = r.weldGeos[k]; if (g) return g; const key = r.form + ":" + k;
     if (!MERGED.has(key)) MERGED.set(key, buildMerged(BUILDERS[r.form] || (BUILDERS[r.form] = bare(sets.B, r.form)), r.form, k / (WELDS - 1)));
-    const W = MERGED.get(key); g = W.sleeve ? W.belly : W; if (r.onWeld) g = r.onWeld(g, k); r.weldGeos[k] = g; if (W.sleeve) r.weldEdges[k] = W.live.a; return g; };
+    const W = MERGED.get(key); g = W.belly || W; if (r.onWeld) g = r.onWeld(g, k); r.weldGeos[k] = g; if (W.belly) r.weldEdges[k] = W.live.a; return g; };
   // A pose asked for inside a frame (poseSoon: the bodies' sampled poses) never builds a weld there: a weld not made yet
   // is queued (once, in a queue of fixed size) and built a slice a task (BL.buildTasks) on the form's builder, and the
   // pose shows the nearest step made meanwhile; r.weldShort is the step it wanted (-1 when it shows it). The welds are
@@ -2190,6 +2382,21 @@ writeFileSync(process.env.OUT || HERE + "../../src/js/clanker-model.js", `// Gen
   // climbPhase (radians) }. Each adds to the limbs' turns (degrees about x: an upper part's own swing, and its lower
   // part's bend relative to it); in the air and on a wall the body holds its stance height and the limbs move under it
   const STILL = new Map();
+  // a hug from behind (act.hug), in degrees: the upper arms' swing ahead, the forearms' further, their roll and the
+  // forearms' turn in across the front of the one held
+  const HUG = [0, -60, 0, 50];
+  // Only the height of each support point matters. Same products as qrot(q, p)[1], without
+  // building four temporary arrays per point during every sample of a new stride.
+  const lowest = (id, q, y) => {
+    const xq = q[0], yq = q[1], zq = q[2], wq = q[3];
+    let low = 1e9;
+    for (const p of BOXES[id] || []) {
+      const x = wq * p[0] + yq * p[2] - zq * p[1], v = wq * p[1] - xq * p[2] + zq * p[0];
+      const z = wq * p[2] + xq * p[1] - yq * p[0], w = -xq * p[0] - yq * p[1] - zq * p[2];
+      low = Math.min(low, -w * yq + x * zq + v * wq - z * xq + y);
+    }
+    return low;
+  };
   const pose = (r, t, g, act) => {
     if (typeof t !== "number") t = 0;
     const swing = {}, bend = {}, roll = {}, yaw = {}, heel = {}, heelSw = {};
@@ -2198,6 +2405,7 @@ writeFileSync(process.env.OUT || HERE + "../../src/js/clanker-model.js", `// Gen
     // chest and belly wherever they turn
     const welded = !!r.weldGeos, weldF = welded && t < 0.5, weldS = welded && t >= 0.5;
     const weldK = welded ? weldNear(r, Math.round(Math.max(0, Math.min(1, t)) * (r.weldGeos.length - 1))) : -1;
+    const walk = g && (g.walk ?? !g.run);
     if (g) {
       // b54: the in-game gorillas' timing (agent.js OFFSETS): walking, a four-beat walk, each limb a quarter cycle after
       // the one before (right leg, right arm, left leg, left arm); running (g.run toward 1), a gallop, both legs
@@ -2209,7 +2417,7 @@ writeFileSync(process.env.OUT || HERE + "../../src/js/clanker-model.js", `// Gen
       // (b137: walking on all fours in diagonal pairs, the right leg with the left arm and the left leg with the right arm,
       // each pair stepping and landing together (DIAGONAL); the gallop and upright as before)
       const DG = ${+(process.env.DIAGONAL ?? 1)}, OFF = { legR: 0, armR: um(mix(0.25 + (0.25 + ${+(process.env.DIAGSHIFT ?? 0.06)}) * DG, 0.5), 0.5), legL: um(mix(0.5, 0.08), 0.5), armL: um(mix(0.75 + (0.25 + ${+(process.env.DIAGSHIFT ?? 0.06)}) * DG, 0.58), 1) };
-      const A = g.amp * mix(1, 1.6), L = g.lift * mix(1, 1.3), LEGA = um(1, mix(${+(process.env.UPSTRIDE || 0.45)}, ${+(process.env.UPRUNSTRIDE || 0.55)})), ARMA = um(1, mix(${+(process.env.UPARMS || 0.35)}, 0.6)), LIFTA = um(1, mix(1.2, ${+(process.env.UPRUNLIFT || 1.8)}));
+      const A = g.amp * mix(1, 1.6), L = g.lift * mix(1, 1.3), LEGA = um(1, mix(walk ? 0.67 : ${+(process.env.UPSTRIDE || 0.45)}, ${+(process.env.UPRUNSTRIDE || 0.55)})), ARMA = um(1, mix(walk ? 0.82 : ${+(process.env.UPARMS || 0.35)}, 0.6)), LIFTA = um(1, mix(walk ? 1 : 1.2, ${+(process.env.UPRUNLIFT || 1.8)}));
       // b72: running upright, a runner's stride: the thigh swings fully from the hip (the all-fours THIGHSHARE is for
       // keeping its top under the back), driven further forward (UPRUNFWD), and the knee folds deep as it comes through
       const TS = um(${+(process.env.THIGHSHARE || 0.65)}, 1), FWDX = um(0, mix(0, ${+(process.env.UPRUNFWD || 0.25)}));
@@ -2218,12 +2426,15 @@ writeFileSync(process.env.OUT || HERE + "../../src/js/clanker-model.js", `// Gen
       // (b136: the walk on all fours takes a longer step: the arms swing ARMSWING 0.8 of the stride (0.45 before), the
       // elbows lift ELBOWLIFT 0.35 (0.7), and the legs reach back as far as forward (LEGSPAN 1.2, LEGFWD 0.15; 0.8 and
       // 0.35 before), so it steps forward rather than lifting and setting down in place; upright and running, as before)
+      // Hold both arms steady around the passenger while the legs keep stepping.
+      const free = 1 - (act?.hug || 0);
       const WK = (1 - up01) * (1 - Math.min(1, (g.run || 0) * 1.5)), sm4 = (a, b) => a + (b - a) * WK;
-      const AU = sm4(0.45, ${+(process.env.ARMSWING || 0.8)}), AF = sm4(0.45, ${+(process.env.FORESWING || 0.8)}), EL = sm4(0.7, ${+(process.env.ELBOWLIFT || 0.35)});
+      const armSwing = walk ? um(0.64, 0.45) : 0.45;
+      const AU = sm4(armSwing, ${+(process.env.ARMSWING || 0.8)}), AF = sm4(armSwing, ${+(process.env.FORESWING || 0.8)}), EL = sm4(0.7, ${+(process.env.ELBOWLIFT || 0.35)});
       // b55: an elbow or knee only ever folds (flex: the hand forward of the upper arm's line, a turn of negative
       // degrees about x; the foot behind the thigh's, positive), never past straight: the lower part's turn relative to
       // the upper is clamped to that side
-      for (const [limb, lower, ku, kl, kb, flex] of [["armR", "foreR", AU * ARMA, AF * ARMA, EL, -1], ["armL", "foreL", AU * ARMA, AF * ARMA, EL, -1], ["legR", "shinR", 0.85 * LEGA * TS, 0.85 * LEGA, LIFTA * sm4(1, ${+(process.env.STEPLIFT4 ?? 1.5)}), 1], ["legL", "shinL", 0.85 * LEGA * TS, 0.85 * LEGA, LIFTA * sm4(1, ${+(process.env.STEPLIFT4 ?? 1.2)}), 1]]) {
+      for (const [limb, lower, ku, kl, kb, flex] of [["armR", "foreR", AU * ARMA, AF * ARMA, EL, -1], ["armL", "foreL", AU * ARMA, AF * ARMA, EL, -1], ["legR", "shinR", 0.85 * LEGA * TS, 0.85 * LEGA, LIFTA * sm4(1, walk ? 1.2 : ${+(process.env.STEPLIFT4 ?? 1.5)}), 1], ["legL", "shinL", 0.85 * LEGA * TS, 0.85 * LEGA, LIFTA * sm4(1, ${+(process.env.STEPLIFT4 ?? 1.2)}), 1]]) {
         const ph = g.phase + OFF[limb] * Math.PI * 2, sn = Math.sin(ph), c0 = Math.max(0, Math.cos(ph));
         // b70: upright the lift never rests: a raised cosine over the whole cycle with a little bend kept at its low
         // (UPBASE), so knees and elbows keep moving; on all fours it is b64's eased half-cycle lift as before
@@ -2240,17 +2451,19 @@ writeFileSync(process.env.OUT || HERE + "../../src/js/clanker-model.js", `// Gen
         // b63: a leg swings mostly forward of its stance (LEGFWD): the thigh comes well forward with the knee bending,
         // the foot is set down at the front as the knee straightens, and the leg sweeps back only partway behind
         const sn2 = flex > 0 ? sm4(0.8, ${+(process.env.LEGSPAN || 1.2)}) * sn + sm4(0.35, ${+(process.env.LEGFWD || 0.15)}) + FWDX : sn;
-        swing[limb] = -A * ku * sn2; swing[lower] = swing[limb] + rel;
+        const stride = flex < 0 ? free : 1;
+        swing[limb] = -A * ku * sn2 * stride; swing[lower] = swing[limb] + rel * stride;
         // (b149, option A: walking on all fours, a hind foot rolls heel-up as it leaves the ground, its toes trailing, and
         // levels again well before it lands: HEEL4 degrees at most, a third of the way through the swing, easing in from rest as
         // the foot lifts and out before it lands, so the leg never snaps (b157: sw^2 (1-sw)^4; b151's sw (1-sw)^3 started at full speed; b177: a raised cosine
         // over the first HEELEND 0.65 of the swing, peaking at HEEL4 26 degrees a third of the way through: the heel rose 40 degrees in a third of the swing and
         // read as a snap); the knee folds HEELBEND
         // of that more, so the trailing toes clear the ground)
-        if (flex > 0 && c0 > 0) { const sw = Math.max(0, Math.min(1, (ph % (Math.PI * 2) + Math.PI * 2.5) % (Math.PI * 2) / Math.PI)); heel[lower] = ${+(process.env.HEEL4 ?? 26)} * WK * Math.min(1, (g.amp || 0) / 24) * (${process.env.HEELSHAPE === "old"} ? 45.56 * sw * sw * Math.pow(1 - sw, 4) * 4 / 3 : sw < ${+(process.env.HEELEND ?? 0.65)} ? 0.5 - 0.5 * Math.cos(2 * Math.PI * sw / ${+(process.env.HEELEND ?? 0.65)}) : 0); heelSw[lower] = sw; swing[lower] += ${+(process.env.HEELBEND ?? 0.9)} * heel[lower]; }
+        if (flex > 0 && c0 > 0) { const sw = Math.max(0, Math.min(1, (ph % (Math.PI * 2) + Math.PI * 2.5) % (Math.PI * 2) / Math.PI)); heel[lower] = (${+(process.env.HEEL4 ?? 26)} * WK + (walk ? 12 * up01 : 0)) * Math.min(1, (g.amp || 0) / 24) * (${process.env.HEELSHAPE === "old"} ? 45.56 * sw * sw * Math.pow(1 - sw, 4) * 4 / 3 : sw < ${+(process.env.HEELEND ?? 0.65)} ? 0.5 - 0.5 * Math.cos(2 * Math.PI * sw / ${+(process.env.HEELEND ?? 0.65)}) : 0); heelSw[lower] = sw; swing[lower] += ${+(process.env.HEELBEND ?? 0.9)} * (walk ? 1 - up01 : 1) * heel[lower]; }
         // (b149, option B: walking on all fours, the swinging thigh comes forward from the hip in the middle of the swing
         // (KNEEFWD4 of the lift, peaking as the foot passes under the body), so the knee leads the step)
-        if (flex > 0 && c0 > 0 && ${+(process.env.KNEEFWD4 ?? 0)}) { const sw = Math.max(0, Math.min(1, (ph % (Math.PI * 2) + Math.PI * 2.5) % (Math.PI * 2) / Math.PI)), kf = ${+(process.env.KNEEFWD4 ?? 0)} * WK * L * Math.sin(Math.PI * sw) * Math.sin(Math.PI * sw);
+        const knee = walk ? 0.22 : ${+(process.env.KNEEFWD4 ?? 0)};
+        if (flex > 0 && c0 > 0 && knee) { const sw = Math.max(0, Math.min(1, (ph % (Math.PI * 2) + Math.PI * 2.5) % (Math.PI * 2) / Math.PI)), kf = knee * WK * L * Math.sin(Math.PI * sw) * Math.sin(Math.PI * sw);
           swing[limb] -= kf; swing[lower] += ${+(process.env.KNEEFWDSHIN ?? 0.4)} * kf; }
         // (b151: a hind foot rolling heel-up in the swing keeps its tipped toes on the ground: the knee folds by g.give, found
         // at the end of pose() as the arms' is, so the heel goes up and over the toes instead of the toes going under)
@@ -2259,7 +2472,14 @@ writeFileSync(process.env.OUT || HERE + "../../src/js/clanker-model.js", `// Gen
       // (b81: the belly's pitch with the gallop is for all fours alone: upright it rocked the torso and head like a pigeon)
       // (b196: by the stride's size, so a walk stopped mid-stride stands straight instead of holding half a sway)
       swing.chest = 0; swing.abdomen = mix(0, 6) * (1 - up01) * (welded ? 0 : 1) * Math.sin(g.phase * 2) * Math.min(1, (g.amp || 0) / 24);
-      r.hips.quaternion = qz(g.sway * mix(1, 0.3) * um(1, ${+(process.env.WADDLE || 0.7)}) * Math.sin(g.phase));
+      if (walk) {
+        // Shift over the supporting side, bringing the opposite shoulder through with the knee.
+        const drive = free * Math.min(1, g.amp / 24), turn = drive * Math.sin(g.phase) * um(4, 5);
+        yaw.chest = -turn; yaw.abdomen = 0.32 * turn;
+        roll.chest = -drive * Math.cos(g.phase) * um(2.4, 2.8);
+        swing.chest = drive * up01 * 3; swing.abdomen = swing.chest * 0.55;
+      }
+      r.hips.quaternion = qz(g.sway * free * mix(1, 0.3) * um(1, ${+(process.env.WADDLE || 0.7)}) * Math.sin(g.phase));
     } else r.hips.quaternion = [0, 0, 0, 1];
     if (act) {
       const air = act.air || 0, land = act.land || 0, cl = act.climb || 0, cp = act.climbPhase || 0, u = Math.max(0, Math.min(1, t));
@@ -2359,8 +2579,8 @@ writeFileSync(process.env.OUT || HERE + "../../src/js/clanker-model.js", `// Gen
       // desk; act.touch: the side's arm reaching up ahead; act.carry: the left arm straight at act.carryArm degrees, as the
       // driver holds a lab item) and a roll (act.roll: tucked into a ball)
       { const pd = act.pound || 0, sm = act.slam || 0, bt = act.beat || 0, dg = act.drag || 0, sw = act.swim || 0, gr = act.groom || 0, ea = act.eat || 0;
-        const st = act.seat || 0, ty = act.type || 0, ab = act.abacus || 0, rc = act.reach || 0, to = act.touch || 0, ca = act.carry || 0, ro = act.roll || 0, rs = act.rest || 0;
-        if (pd || sm || bt || dg || sw || gr || ea || st || ty || ab || rc || to || ca || ro || rs) {
+        const st = act.seat || 0, ty = act.type || 0, ab = act.abacus || 0, rc = act.reach || 0, to = act.touch || 0, ca = act.carry || 0, ro = act.roll || 0, rs = act.rest || 0, hg = act.hug || 0;
+        if (pd || sm || bt || dg || sw || gr || ea || st || ty || ab || rc || to || ca || ro || rs || hg) {
           const ph = act.phase || 0, hand = act.side < 0 ? "R" : "L", tap = act.tap || 0;
           const turn = (map, limb, lower, deg) => { if (!deg) return; map[limb] = (map[limb] || 0) + deg; map[lower] = (map[lower] || 0) + deg; };
           for (const s of ["R", "L"]) { const arm = "arm" + s, fore = "fore" + s, leg = "leg" + s, shin = "shin" + s, inS = s === "R" ? 1 : -1, off = s === "R" ? 0 : Math.PI;
@@ -2375,6 +2595,8 @@ writeFileSync(process.env.OUT || HERE + "../../src/js/clanker-model.js", `// Gen
             if (ty || rc) { const k = ty + rc, w = Math.max(0, Math.sin(ph + off)) * tap; add(arm, fore, ty * ${+(process.env.TYPEARM ?? -60)} + rc * ${+(process.env.REACHARM ?? -45)}, ty * ${+(process.env.TYPEFORE ?? 0)} + rc * ${+(process.env.REACHFORE ?? -25)} + k * ${+(process.env.TAP ?? -6)} * w); turn(yaw, arm, fore, k * inS * ${+(process.env.TYPEYAW ?? 20)}); }
             if (ab) { add(arm, fore, ab * ${+(process.env.ABARM ?? -62)}, ab * ${+(process.env.ABFORE ?? 0)}); turn(yaw, arm, fore, ab * inS * ${+(process.env.TYPEYAW ?? 20)} + (s === hand ? ab * ${+(process.env.ABSLIDE ?? 12)} * Math.sin(ph) : 0)); }
             if (to && s === hand) add(arm, fore, to * (${+(process.env.TOUCHARM ?? -105)} + 4 * Math.sin(ph)), to * ${+(process.env.TOUCHFORE ?? -5)});
+            // a hug from behind: both arms ahead round the one held, the forearms wrapped in across its front
+            if (hg) { add(arm, fore, hg * HUG[0], hg * HUG[1]); turn(roll, arm, fore, hg * inS * HUG[2]); yaw[fore] = (yaw[fore] || 0) + hg * inS * HUG[3]; }
             if (ro) { add(leg, shin, ro * ${+(process.env.ROLLTHIGH ?? -110)}, ro * ${+(process.env.ROLLKNEE ?? 120)}); add(arm, fore, ro * ${+(process.env.ROLLARM ?? -50)}, ro * ${+(process.env.ROLLFORE ?? -70)}); turn(roll, arm, fore, ro * inS * ${+(process.env.ROLLIN ?? 20)}); } }
           // (drag and carry replace the left arm's own swing, gait and all, with a straight arm)
           if (dg) { const u = Math.max(0, Math.min(1, act.throw || 0)), e = u * u * (3 - 2 * u), a = ${+(process.env.DRAGARM ?? 66)} + ${+(process.env.THROWARM ?? -166)} * e, a0 = swing.armL || 0, f0 = swing.foreL ?? a0;
@@ -2493,15 +2715,21 @@ writeFileSync(process.env.OUT || HERE + "../../src/js/clanker-model.js", `// Gen
           for (let k = 0; k <= N; k++) { const u = k / N, h00 = 2 * u * u * u - 3 * u * u + 1, h10 = u * u * u - 2 * u * u + u, h01 = -2 * u * u * u + 3 * u * u, h11 = u * u * u - u * u, o = (k * T + a) * 3;
             R[o] = h00 * ax + h01 * bx + h11 * L * dbx; R[o + 1] = h00 * ay + h10 * L + h01 * by + h11 * L * dby; R[o + 2] = h00 * az + h01 * bz + h11 * L * dbz; } }
         for (let v = 0; v < map.length; v++) { const o = map[v] * 3; V[v * 3] = R[o]; V[v * 3 + 1] = R[o + 1]; V[v * 3 + 2] = R[o + 2]; }
-        S.g.revision++; } }
+        S.g.revision++; if (S.rainPlace) S.rainPlace(); } }
       if (r.weldGeos) { r.weldNode.visible = welded; if (welded) r.weldNode.geometry = r.weldGeos[weldK]; r.chest.geometry = welded ? (r.chestWeld || null) : r.chestGeo; if (welded) { r.abdomenFour.visible = false; r.abdomenMesh.visible = false; } } }
-    let low = 1e9, lowH = 1e9; const footW = {};
-    for (const [id] of FEET) if (/^fore/.test(id)) for (const p of BOXES[id] || []) lowH = Math.min(lowH, qrot(world[id], p)[1] + at[id][1]);
+    // The stance calibration needs every limb. Only the ones bearing weight set the ground.
+    const lows = [];
+    r.lowH = r.lowF = 1e9;
     const sitFree = act && (act.sit || 0) > 0 && !((act.lay || 0) > 0) && ${process.env.SITSINK !== "0"};
-    // (b182: lying, the bottom arm and forearm are no support in any of the ground's three finds either (the forearm is one
-    // of FEET): the body had rested on the sunk forearm, 3-4 blocks over the ground)
-    const layUnder = LP && LP.sink ? UNDER : null, noSup = (id) => (sitFree && /^fore/.test(id)) || (layUnder && (id === "arm" + layUnder || id === "fore" + layUnder));
-    for (const [id] of FEET) { if (noSup(id)) continue; for (const p of BOXES[id] || []) low = Math.min(low, qrot(world[id], p)[1] + at[id][1]); }
+    const layUnder = LP && LP.sink ? "fore" + UNDER : null;
+    for (const [id] of FEET) {
+      const h = lowest(id, world[id], at[id][1]);
+      if (/^fore/.test(id)) {
+        r.lowH = Math.min(r.lowH, h);
+        if (sitFree || id === layUnder) continue;
+      } else r.lowF = Math.min(r.lowF, h);
+      if (h < 1e8) lows.push(h);
+    }
     // the feet level (their world turn the hips' alone), and counted for the ground too
     for (const sh of ["shinR", "shinL"]) { const f = r[sh + "Foot"]; if (!f) continue;
       // (b189: in the air the toes point down, the foot turned AIRTOE degrees heel up, eased with the jump)
@@ -2510,24 +2738,21 @@ writeFileSync(process.env.OUT || HERE + "../../src/js/clanker-model.js", `// Gen
       // (lying, a record's toe: the feet relaxed that many degrees heel up from square to the legs)
       const toe = (act && act.air ? act.air * ${+(process.env.AIRTOE ?? 35)} : 0) + (LP ? act.lay * (LP.toe || 0) : 0), lev = qmul(qinv(world[sh]), heel[sh] || toe ? qmul(qx((heel[sh] || 0) + toe), world.hips) : world.hips), sk = act ? Math.min(1, act.sit || 0) : 0, loc = sk ? slerp(lev, FOOTSTAND[sh] || [0, 0, 0, 1], sk) : lev;
       if (t >= 0.999 && !g && !(act && (act.sit || act.lay || act.climb || act.air))) FOOTSTAND[sh] = lev;
-      f.quaternion = loc; const wq = qmul(world[sh], loc); footW[sh] = wq;
-      const A = qrot(world[sh], FOOTAT[sh]).map((v, i) => v + at[sh][i]);
-      if (!(heel[sh] > 1)) for (const p of BOXES[sh + "Foot"] || []) low = Math.min(low, qrot(wq, p)[1] + A[1]); }
-    r.lowH = lowH; r.lowF = 1e9;
-    for (const [id] of FEET) if (/^shin/.test(id)) for (const p of BOXES[id] || []) r.lowF = Math.min(r.lowF, qrot(world[id], p)[1] + at[id][1]);
-    for (const sh of ["shinR", "shinL"]) { const f = r[sh + "Foot"]; if (!f) continue; const A = qrot(world[sh], FOOTAT[sh]).map((v, i) => v + at[sh][i]);
-      for (const p of BOXES[sh + "Foot"] || []) r.lowF = Math.min(r.lowF, qrot(footW[sh] || world.hips, p)[1] + A[1]); }
+      f.quaternion = loc;
+      const h = lowest(sh + "Foot", qmul(world[sh], loc), qrot(world[sh], FOOTAT[sh])[1] + at[sh][1]);
+      r.lowF = Math.min(r.lowF, h);
+      if (!(heel[sh] > 1)) lows.push(h); }
     // b64: the ground from a smooth minimum of each support's lowest point (SOFTGROUND blocks wide), not the hard lowest,
     // so the body's bob has no kink when support passes from one limb to the next (offset by the stance's own support count, four on all fours to two standing, so a still pose
     // stands exactly on the ground; mid-stride it gives a few millimetres)
-    { const lows = [], K = ${+(process.env.SOFTGROUND || 0.1)};
-      for (const [id] of FEET) { if (noSup(id)) continue; let m = 1e9; for (const p of BOXES[id] || []) m = Math.min(m, qrot(world[id], p)[1] + at[id][1]); if (m < 1e8) lows.push(m); }
-      // (b151: a hind foot rolling heel-up in its swing carries no weight, so it is not counted as support)
-      for (const sh of ["shinR", "shinL"]) { const f = r[sh + "Foot"]; if (!f || heel[sh] > 1) continue; const A = qrot(world[sh], FOOTAT[sh]).map((v, i) => v + at[sh][i]); let m = 1e9;
-        for (const p of BOXES[sh + "Foot"] || []) m = Math.min(m, qrot(footW[sh] || world.hips, p)[1] + A[1]); lows.push(m); }
-      if (K > 0 && lows.length) { const m0 = Math.min(...lows); let sum = 0; for (const v of lows) sum += Math.exp(-(v - m0) / K); low = m0 - K * Math.log(sum) + K * Math.log(4 - 2 * t); } }
-    // b73-b74: upright (walking or running) the body holds a steady height, the stride's running mean (UPBOB 0 of
-    // the swing kept), so it does not bob with each step
+    const K = ${+(process.env.SOFTGROUND || 0.1)};
+    let low = lows.length ? Math.min(...lows) : 1e9;
+    if (K > 0 && lows.length) {
+      let sum = 0;
+      for (const v of lows) sum += Math.exp(-(v - low) / K);
+      low = low - K * Math.log(sum) + K * Math.log(4 - 2 * t);
+    }
+    // Upright walking keeps some of the rise over the planted foot. Running holds the stride's mean height.
     // (b120: sitting or lying, the body itself rests on the ground: its lowest point, of every part, counts as support)
     if (act && ((act.sit || 0) > 0 || (act.lay || 0) > 0)) { let m = 1e9;
       // (b178: lying, the bottom arm is not support (nor its forearm, LAYSINKFORE): its shoulder sinks into the ground and
@@ -2537,7 +2762,7 @@ writeFileSync(process.env.OUT || HERE + "../../src/js/clanker-model.js", `// Gen
       // (b179: sitting, the arms hang straight from the shoulders and their fists rest on the ground rather than propping
       // the body up: they are not support (SITSINK), so the seat and legs rest on the ground)
       const sitArms = (act.sit || 0) > 0 && !(act.lay > 0) && ${process.env.SITSINK !== "0"};
-      for (const id of ["abdomen", "chest", "head", "armR", "armL", "foreR", "foreL", "legR", "legL", "shinR", "shinL"]) { if (id === under || id === underF || (sitArms && /^(arm|fore)/.test(id))) continue; for (const p of BOXES[id] || []) m = Math.min(m, qrot(world[id], p)[1] + at[id][1]); }
+      for (const id of ["abdomen", "chest", "head", "armR", "armL", "foreR", "foreL", "legR", "legL", "shinR", "shinL"]) { if (id === under || id === underF || (sitArms && /^(arm|fore)/.test(id))) continue; m = Math.min(m, lowest(id, world[id], at[id][1])); }
       low = Math.min(low, m); }
     r.rawLow = low;
     // (b138: walking on all fours too the body holds the stride's mean height (BOBHOLD4), so the arms planting and lifting
@@ -2548,13 +2773,13 @@ writeFileSync(process.env.OUT || HERE + "../../src/js/clanker-model.js", `// Gen
     const restK = act ? Math.min(1, (act.sit || 0) + (act.lay || 0)) : 0;
     if (g && !g.inner && (t > 0 || hold4 > 0) && restK < 1) {
       // the stride's mean height, found once per kind of stride (16 phases, cached), so it holds at any frame rate
-      const key = [t.toFixed(2), (g.run || 0).toFixed(2), Math.round(g.amp), Math.round(g.lift), Math.round(g.sway)].join(",");
+      const key = [t.toFixed(2), walk ? "walk" : (g.run || 0).toFixed(2), Math.round(g.amp), Math.round(g.lift), Math.round(g.sway)].join(",");
       let m = BOBMEAN.get(key);
       if (m === undefined) { let sum = 0; for (let i = 0; i < 16; i++) { pose(r, t, { ...g, phase: (i / 16) * Math.PI * 2, inner: true }); sum += r.rawLow; }
         m = sum / 16; if (BOBMEAN.size > 512) BOBMEAN.clear(); BOBMEAN.set(key, m); pose(r, t, { ...g, inner: true }, act); low = r.rawLow; }
       // (b182: sitting or lying the body rests on the ground: the walking hold (which finds a stride's mean height in the
       // stance without the rest) eases out with the rest, or a still gait lifted the lying body 5 blocks)
-      const k = Math.max(Math.max(0, Math.min(1, t)) * (1 - ${+(process.env.UPBOB ?? 0)}), hold4) * (1 - restK); low = m + (low - m) * (1 - k);
+      const k = Math.max(Math.max(0, Math.min(1, t)) * (1 - (walk ? 0.52 : ${+(process.env.UPBOB ?? 0)})), hold4) * (1 - restK); low = m + (low - m) * (1 - k);
       // (and lowered FEETDOWN4 blocks so the planted feet reach the ground; the arms give at the elbow for it)
       // (b142: standing still (stride 0) only FEETREST4 of it, so the body rests at the height it walks at, the elbows giving
       // as walking, and stops without popping up; it grows to the whole of it with the stride)

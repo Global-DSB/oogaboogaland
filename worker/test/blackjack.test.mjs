@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { blackjack } from "../src/games/blackjack.js";
-import { createGameSummaries } from "../src/game-summaries.js";
+import { blackjack, AWAY_MS, HOLD_MS } from "../src/games/blackjack.js";
+import { createGameSummaries, keptSeat } from "../src/game-summaries.js";
 import { memoryBank } from "../src/games/poker-bank.js";
 
 const R = globalThis.BL.blackjackRules;
@@ -44,7 +44,7 @@ test("natural blackjack pays 3:2, two naturals push, and a soft 17 stands", () =
 test("split aces get a single card and ordinary odds; doubles need funds and stop after one card", () => {
   const split = deal([ace, ten, ace, nine, ten, ten]);
   assert.ok(split.act(0, "split", 5100));
-  assert.equal(split.state.phase, "dealer");
+  assert.equal(split.state.phase, "result", "a dealer standing on 19 settles with the hole card");
   assert.deepEqual(finish(split).hands.map(h => [h.outcome, h.paid]), [["Win", 20], ["Win", 20]]);
   const game = deal([seven, ten, seven, seven, two, two, ten, ten]);
   assert.ok(game.act(0, "split", 5200));
@@ -212,11 +212,18 @@ test("the named directory authenticates and limits each caller before reusing it
     assert.equal((await response.json()).venues["blackjack-1"].named,true);
     assert.equal(reads,R.TABLES);
   }
+  let admitted = true;
+  env.ROOM = { getByName: () => ({ deckGuest: async () => admitted }) };
+  const terrace = await read("?seating=high-rollers");
+  assert.deepEqual(Object.keys((await terrace.json()).venues), ["hr-b1","hr-b2"]);
+  assert.equal(terrace.headers.get("cache-control"),"private, no-store");
+  admitted = false;
+  assert.equal((await read("?seating=high-rollers")).status,403);
   limited=true; assert.equal((await read()).status,429);
   id=0; assert.equal((await read()).status,401);
   const publicRead=await read("");
   assert.equal((await publicRead.json()).venues["blackjack-1"].named,false);
-  assert.equal(reads,2*R.TABLES);
+  assert.equal(reads,2*R.TABLES+2);
 });
 
 test("the first to sit hosts: nothing is bet and no chips drawn until they choose the rules, which then hold", () => {
@@ -253,22 +260,128 @@ test("a host who keeps others waiting hands the choice on, and an empty table fo
   assert.deepEqual([host.stateFor(ash).game.rules.min, host.save()], [10, null]);
 });
 
-test("a player who stands up mid-round and sits back down can bet again", () => {
+test("rule: a blackjack player whose page goes keeps the chair ten minutes, their hand played out and no round waiting on them", () => {
+  for (const back of [true, false]) {
+    let at = 1.7e12;
+    const bank = memoryBank(), host = blackjack.create(at, {}, "blackjack:blackjack-1:v1");
+    const a = { id: 1, login: "a", display: "A" }, b = { id: 2, login: "b", display: "B" };
+    const settle = () => { for (let l = host.jobs(); l.length; l = host.jobs()) for (const j of l) host.ran(j, bank.run(j, at), at); };
+    const run = (ms) => { for (const end = at + ms; at < end;) { at += 250; host.step(at); settle(); } };
+    const say = (p, m) => { host.message(p, blackjack.parse(m), at); settle(); };
+    const bet = (p) => { const s = host.stateFor(p).game; say(p, { t: "bet", v: s.version, round: s.round, n: 10 }); };
+    host.join(a, at); host.join(b, at);
+    say(a, { t: "sit", seat: 0 }); say(b, { t: "sit", seat: 2 }); open(host, a, bank, at, { bots: 0 });
+    const chair = () => host.stateFor(b).game.seats[0];
+    assert.deepEqual([host.stateFor(a).setup.host, host.wakeAt() > 0], [true, true]);
+    bet(a); bet(b);
+    const gone = at;
+    host.leave(a, at);
+    run(AWAY_MS - 1000);
+    assert.ok(!chair().held, "not held yet: a reload is back by now");
+    run(2000);
+    assert.deepEqual([chair().held, chair().login, host.stateFor({ watcher: true }).game.seats[0].held], [gone + 600000, "a", undefined], "shown to signed-in pages alone");
+    assert.deepEqual([host.stateFor(b).setup.host, host.seatKept(1)], [true, gone + 600000], "the table goes to whoever is still at it");
+    // The round they were in ends on its clocks, and the next is dealt as soon as those here have bet.
+    for (let i = 0; i < 400 && host.stateFor(b).game.phase !== "bets"; i++) run(250);
+    bet(b);
+    assert.ok(host.stateFor(b).game.due - at < 10000, "no round waits for a held chair's bet");
+    const saved = JSON.parse(JSON.stringify(host.save()));
+    run(gone + 540000 - at);
+    assert.ok(chair().held);
+    if (back) {
+      assert.equal(host.join(a, at), true, "the others hear of it at once");
+      assert.deepEqual([host.stateFor(a).seat, !!chair().held, host.stateFor(b).setup.host], [0, false, true]);
+      run(120000);
+      assert.equal(host.stateFor(a).seat, 0, "and is not let go after");
+    } else {
+      const chips = chair().stack;
+      run(gone + 600000 - at - 250);
+      assert.ok(chair(), "kept to the last");
+      run(500);
+      assert.deepEqual([chair(), host.seatKept(1), bank.wallets.get(1).chips], [null, 0, chips]);
+      // Started again from its record with nobody there, the table lets both chairs go in their time.
+      const asleep = blackjack.create(at, {}, "blackjack:blackjack-1:v1"), from = gone + 60000;
+      asleep.restore(saved, from);
+      assert.equal(asleep.seatKept(1), gone + 600000);
+      const broke = blackjack.create(at, {}, "blackjack:blackjack-1:v1"), bare = structuredClone(saved);
+      Object.assign(bare.game.seats[0], { stack: 0, wager: 0, sides: [0, 0], hands: [] });
+      broke.restore(bare, from);
+      assert.equal(broke.seatKept(1), 0, "a chair with nothing on it is kept for nobody");
+      for (let t = asleep.wakeAt(), guard = 0; t && t < 2e12 && guard < 200; t = asleep.wakeAt(), guard++) { asleep.step(t); for (let l = asleep.jobs(); l.length; l = asleep.jobs()) for (const j of l) asleep.ran(j, bank.run(j, t), t); }
+      assert.equal(asleep.save(), null);
+    }
+  }
+  // Before the rules are chosen no chips are on the table, and the chair is let go at once.
+  const host = blackjack.create(1, {}, "blackjack:blackjack-1:v1"), p = { id: 3, login: "c", display: "C" }, bank = memoryBank();
+  const settle = (at) => { for (let l = host.jobs(); l.length; l = host.jobs()) for (const j of l) host.ran(j, bank.run(j, at), at); };
+  host.join(p, 1); host.message(p, blackjack.parse({ t: "sit", seat: 1 }), 1); settle(1); host.leave(p, 1);
+  assert.equal(host.wakeAt(), 1 + AWAY_MS);
+  host.step(1 + AWAY_MS); settle(1 + AWAY_MS);
+  assert.deepEqual([host.stateFor(p).seat, host.seatKept(3)], [-1, 0]);
+  assert.equal(AWAY_MS + HOLD_MS, 600000);
+});
+
+test("rule: signing in finds the chair a table keeps, asking only tables the player's own chips are at", async () => {
+  const asked = [];
+  let play = {}, until = 0;
+  const env = { DB: { prepare: () => ({ bind: (id) => ({ first: async () => id === 7 ? { play: JSON.stringify(play) } : null }) }) },
+    GAMES: { idFromName: (name) => name, get: (name) => ({ seatKept: async (own, id) => { asked.push([own === name, name, id]); return name.startsWith("blackjack") ? until : 0; } }) } };
+  assert.equal(await keptSeat(env, 8), null);
+  assert.equal(await keptSeat(env, 7), null);
+  assert.deepEqual(asked, [], "nobody without chips on a table wakes one");
+  play = { "slots:b2:v1": {}, "poker:table-3:v1": {}, "blackjack:hr-b1:v1": {} };
+  assert.equal(await keptSeat(env, 7), null);
+  until = Date.now() + 90000;
+  const found = await keptSeat(env, 7);
+  assert.deepEqual([found.kind, found.venue, found.left > 89000 && found.left <= 90000], ["blackjack", "hr-b1", true], "the time left, whatever the page's clock says");
+  assert.deepEqual(asked.slice(0, 2), [[true, "poker:table-3:v1", 7], [true, "blackjack:hr-b1:v1", 7]]);
+  // A table that never answers holds nobody's sign-in up.
+  env.GAMES.get = () => ({ seatKept: () => new Promise(() => {}) });
+  assert.equal(await keptSeat(env, 7, 20), null);
+});
+
+test("a player who stands up before the deal keeps their bet and can sit back down and bet again", () => {
   const host = blackjack.create(0, {}, "blackjack:blackjack-4:v1"), bank = memoryBank(), oak = { id: 51, login: "oak" };
   const pay = at => { for (let l = host.jobs(); l.length; l = host.jobs()) for (const j of l) host.ran(j, bank.run(j, at), at); };
   host.join(oak, 0); host.message(oak, { t: "sit", seat: 3 }, 1); open(host, oak, bank, 2);
+  const chips = host.stateFor(oak).game.seats[3].stack + bank.wallets.get(51).chips;
   const bet = at => { const s = host.stateFor(oak); host.message(oak, { t: "bet", n: 10, v: s.game.version, round: s.game.round }, at); return host.stateFor(oak).game.seats[3].wager; };
   assert.equal(bet(3), 10);
-  host.message(oak, { t: "leave" }, 4); host.message(oak, { t: "sit", seat: 3 }, 5);
-  assert.deepEqual([host.stateFor(oak).seat, host.stateFor(oak).leaving], [3, false]);
-  for (let at = 4100, k = 0; k < 400 && !(host.stateFor(oak).game.phase === "bets" && host.stateFor(oak).game.round); k++, at += 500) { host.step(at); pay(at); }
-  assert.equal(bet(90000), 10);
+  // Standing up before the deal takes the bet back with the rest of the stack: nothing is lost.
+  host.message(oak, { t: "leave" }, 4); pay(4);
+  assert.deepEqual([host.stateFor(oak).seat, bank.wallets.get(51).chips], [-1, chips]);
+  host.message(oak, { t: "sit", seat: 3 }, 5); open(host, oak, bank, 5);
+  assert.equal(host.stateFor(oak).seat, 3);
+  assert.equal(bet(6), 10);
   // Back while the last sitting is still being paid in: seated again as soon as it is.
   const again = blackjack.create(0, {}, "blackjack:blackjack-4:v1"); again.join(oak, 0);
   again.message(oak, { t: "sit", seat: 3 }, 1); open(again, oak, bank, 2); again.message(oak, { t: "leave" }, 3);
   again.message(oak, { t: "sit", seat: 3 }, 4);
   for (let l = again.jobs(); l.length; l = again.jobs()) for (const j of l) again.ran(j, bank.run(j, 5), 5);
   assert.equal(again.stateFor(oak).seat, 3);
+});
+
+test("a round that settles when a player's account goes on the last turn is told to the others", () => {
+  const name = "blackjack:blackjack-3:v1", bank = memoryBank(), cedar = { id: 21, login: "cedar" }, juniper = { id: 22, login: "juniper" };
+  const first = blackjack.create(0, {}, name);
+  first.join(cedar, 0); first.message(cedar, { t: "sit", seat: 2 }, 1); open(first, cedar, bank, 2, { bots: 0 });
+  first.join(juniper, 3); first.message(juniper, { t: "sit", seat: 3 }, 3);
+  for (let l = first.jobs(); l.length; l = first.jobs()) for (const j of l) first.ran(j, bank.run(j, 4), 4);
+  // Both stand on 17 and the dealer shows an 8 over a ten: nothing to draw once the last turn ends.
+  const stored = JSON.parse(JSON.stringify(first.save()));
+  const eight = 6; stored.game.deck = [ten, ten, eight, seven, seven, ten].reverse();
+  const host = blackjack.create(5, {}, name); host.restore(stored, 5); host.join(cedar, 5); host.join(juniper, 5);
+  for (const p of [cedar, juniper]) { const s = host.stateFor(p).game; host.message(p, blackjack.parse({ t: "bet", n: 10, v: s.version, round: s.round }), 6); }
+  let at = 6;
+  for (let i = 0; i < 40 && host.stateFor(cedar).game.turn !== 2; i++) host.step(at = Math.max(at + 1, host.wakeAt()));
+  host.jobs();
+  host.message(cedar, blackjack.parse({ t: "act", a: "stand", v: host.stateFor(cedar).game.version }), at + 1);
+  assert.equal(host.stateFor(cedar).game.turn, 3);
+  host.forget(juniper.id, at + 2);
+  const game = host.stateFor(cedar).game, hold = host.jobs().find(j => j.t === "hold" && j.id === cedar.id);
+  assert.equal(game.phase, "result");
+  assert.ok(hold, "the player left at the table is told the round's end");
+  assert.equal(hold.hold, game.seats[2].stack);
 });
 
 test("chips that come home from another table can be drawn at a seat that had none of them", () => {
@@ -314,20 +427,33 @@ test("a shoe played to its last card finishes the round from the cards already p
   for (let c = 0; c < 52; c++) assert.ok(all.filter(x => x === c).length <= 6);
 });
 
-test("the first decision waits for the dealer to look under an ace or a ten", () => {
+test("the first decision waits for the dealer to look under a ten, and under an ace once insurance closes", () => {
   const due = up => deal([nine, up, ten, six]).state.due;
   assert.equal(due(ten) - due(nine), R.PEEK_S * 1000);
-  assert.equal(due(ace) - due(nine), R.PEEK_S * 1000);
+  const game = deal([nine, ace, ten, six]), s = game.state;
+  assert.equal(s.phase, "insurance"); assert.equal(s.due - s.dealt, R.INSURE_MS);
+  assert.ok(game.insure(0, false, s.dealt)); assert.equal(s.due, s.dealt, "the window closes once everyone has answered");
+  game.step(s.due);
+  assert.equal(s.phase, "players"); assert.equal(s.due - s.dealt, R.PEEK_S * 1000 + s.rules.act * 1000);
 });
 
-test("an ace-up peek settles naturals or offers the first player a decision without insurance", () => {
-  const loss = deal([ten, ace, nine, ten]);
-  assert.equal(loss.state.phase, "result"); assert.equal(loss.state.seats[0].stack, 90);
-  const push = deal([ace, ace, ten, ten]);
-  assert.equal(push.state.seats[0].stack, 100);
-  const play = deal([ten, ace, nine, six, ten]);
-  assert.equal(play.state.phase, "players"); assert.deepEqual(play.snapshot().dealer, [ace, null]);
-  assert.equal(play.act(0, "insure", 5000), false); assert.equal(finish(play).stack, 110);
+test("an ace up opens insurance to everyone at once: 2 to 1 on a dealer blackjack, even money on a player's", () => {
+  const insured = deal([ten, ace, nine, ten]), s = insured.state;
+  assert.deepEqual(insured.snapshot().dealer, [ace, null]);
+  assert.ok(insured.insure(0, true, s.dealt)); assert.equal(s.seats[0].stack, 85);
+  assert.equal(insured.insure(0, false, s.dealt), false, "answered once");
+  insured.step(s.due);
+  assert.equal(s.phase, "result"); assert.equal(s.seats[0].stack, 100, "the insurance makes up the lost hand");
+  const declined = deal([ten, ace, nine, ten]);
+  declined.step(declined.state.due);
+  assert.equal(declined.state.seats[0].stack, 90, "no answer is no insurance");
+  const even = deal([ace, ace, ten, six]);
+  assert.ok(even.insure(0, true, even.state.dealt));
+  assert.equal(even.state.seats[0].hands[0].outcome, "Even money"); assert.equal(even.state.seats[0].stack, 110);
+  const lapsed = deal([ten, ace, nine, six, ten]);
+  assert.ok(lapsed.insure(0, true, lapsed.state.dealt)); lapsed.step(lapsed.state.due);
+  assert.equal(lapsed.state.phase, "players"); assert.equal(lapsed.state.seats[0].stack, 85, "taken at once without a dealer blackjack");
+  assert.equal(finish(lapsed).stack, 105);
 });
 
 test("a restored insurance decision honours a committed wager once on the host's next step", () => {
@@ -342,6 +468,17 @@ test("a restored insurance decision honours a committed wager once on the host's
   assert.equal(game.state.phase, "result"); assert.equal(game.state.seats[0].stack, 100);
   game.restore(game.dump()); game.step(game.state.due);
   assert.equal(game.state.seats[0].stack, 100);
+});
+
+test("a bust, a blackjack and a surrender are settled the moment they happen, not at the round's end", () => {
+  const bust = deal([ten, nine, six, seven, ten]);
+  assert.ok(bust.act(0, "hit", 5000)); assert.equal(bust.state.seats[0].hands[0].outcome, "Bust"); assert.equal(bust.state.seats[0].stack, 90);
+  assert.equal(finish(bust).stack, 90, "nothing more at the end");
+  const natural = deal([ace, nine, ten, seven]);
+  assert.equal(natural.state.seats[0].hands[0].outcome, "Blackjack"); assert.equal(natural.state.seats[0].stack, 115);
+  assert.equal(finish(natural).stack, 115);
+  const gave = deal([ten, ten, six, seven]);
+  assert.ok(gave.act(0, "surrender", 5000)); assert.equal(gave.state.seats[0].stack, 95);
 });
 
 test("late surrender returns half, and pairs split again up to four hands", () => {

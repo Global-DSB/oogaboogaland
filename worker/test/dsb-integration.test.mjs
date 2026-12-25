@@ -21,6 +21,15 @@ test("every DSB venue isolates voice from other venues, hub and Bifrost", () => 
   }
 });
 
+test("the shop and ranch share voice with each other only", () => {
+  const players = ["dsb-farmer.shop", "dsb-farmer.ranch", ...zones].map((zone, id) =>
+    ({ id, zone, body: "visitor-" + id, voice: { sub: "receive", track: "mic" } }));
+  const peers = protocol.voicePeers(players);
+  assert.deepEqual(peers.get(0), [1]);
+  assert.deepEqual(peers.get(1), [0]);
+  for (let i = 2; i < players.length; i++) assert.deepEqual(peers.get(i), []);
+});
+
 // Execute the real room methods with a minimal Cloudflare host, sockets and SFU mocked.
 const roomClass = (extra = {}) => {
   const source = readFileSync(new URL("../src/room.js", import.meta.url), "utf8")
@@ -32,7 +41,7 @@ const roomClass = (extra = {}) => {
   // constructor gives one without INSPECTOR_IDS.
   context.Room.prototype.inspect = protocol.inspectReporter(null, {}, "Room", () => "", () => null);
   context.Room.prototype.world = protocol.worldReporter(null, {}, () => null);
-  context.Room.prototype.catalog = protocol.roomCatalog.create({}, context.CAST_ROWS, protocol.castIndex);
+  context.Room.prototype.cast = protocol.castIndex(context.CAST_ROWS);
   context.Room.prototype.env = {};
   return context.Room;
 };
@@ -135,7 +144,7 @@ test("room passes DSB wallets to the pages in their zone, and hands the live one
   assert.equal(heard(store).length - before, protocol.WALLET_BURST, "a gorilla, or a player out of DSB, sends none");
 });
 
-test("room carries an Ooga's jetpack to every page and drops it with the body", () => {
+test("room carries an Ooga's jetpack and driven pet to every page and drops both with the body", () => {
   const Room = roomClass(), room = Object.create(Room.prototype), sent = [];
   room.sockets = new Map();
   room.players = new Map(); room.chatBuckets = new Map(); room.pinTries = new Map(); room.voiceSig = new Map();
@@ -145,21 +154,42 @@ test("room carries an Ooga's jetpack to every page and drops it with the body", 
   room.players.set(1, player);
   room.scheduleFlush = () => {};
   const state = () => sent.filter(m => m.t === "state").at(-1);
-  room.webSocketMessage(ws, JSON.stringify({ t: "pose", x: 1, y: 6, z: 1, yaw: 0, j: 5 }));
+  const pet = [3.2, 6, -2, 1.5, -.4];
+  room.webSocketMessage(ws, JSON.stringify({ t: "pose", x: 1, y: 6, z: 1, yaw: 0, j: 5, sg: 3, f: 0, pet }));
+  assert.equal(attachment.f, 0);
+  assert.deepEqual(attachment.pet, pet);
+  assert.deepEqual(room.view(room.record(ws, attachment)).pet, pet, "late joiners see the pet after a wake");
   assert.equal(attachment.j, 5, "a room that sleeps wakes with the jetpack still on");
   assert.equal(room.view(player).j, 5, "late joiners see it");
+  assert.equal(attachment.sg, 3, "and with the signature as it was");
+  assert.equal(room.view(player).sg, 3, "late joiners see the signature");
   room.snapshot();
   assert.deepEqual(state().ps, [1, 1, 6, 1, 0], "position records keep five fields");
   assert.deepEqual(state().js, [1, 5]);
+  assert.deepEqual(state().sgs, [1, 3], "the snapshot lists the signature");
+  assert.deepEqual(state().fuel, [1, 0], "empty tanks reach other pages");
+  assert.deepEqual(state().pets, [1, ...pet]);
+  pet[3] = -.9;
+  room.dirty = false;
+  room.webSocketMessage(ws, JSON.stringify({ t: "pose", x: 1, y: 6, z: 1, yaw: 0, j: 5, sg: 3, f: 0, pet }));
+  assert.ok(room.dirty, "only the pet turned");
+  room.snapshot();
+  assert.deepEqual(state().pets, [1, ...pet]);
+  assert.deepEqual(state().ps, [1, 1, 6, 1, 0]);
   room.webSocketMessage(ws, JSON.stringify({ t: "pose", x: 1, y: 6, z: 1, yaw: 0 }));
   assert.equal(player.j, 0, "a pose without one takes it off");
   assert.ok(room.dirty, "taking it off without moving still schedules a snapshot");
   room.snapshot();
   assert.equal("js" in state(), false, "with nobody wearing one the snapshot carries none");
-  room.webSocketMessage(ws, JSON.stringify({ t: "pose", x: 1, y: 6, z: 1, yaw: 0, j: 3 }));
+  assert.equal("fuel" in state(), false);
+  assert.equal("pets" in state(), false, "releasing the pet clears its pose");
+  assert.equal("sgs" in state(), false, "a pose without a signature clears it");
+  room.webSocketMessage(ws, JSON.stringify({ t: "pose", x: 1, y: 6, z: 1, yaw: 0, j: 3, pet }));
   room.webSocketMessage(ws, JSON.stringify({ t: "body", name: "gorilla:YellowBrokeIt" }));
+  assert.equal(player.pet, undefined, "body handoff releases the pet");
   assert.equal(player.j, 0, "another body starts without it");
-  room.webSocketMessage(ws, JSON.stringify({ t: "pose", x: 1, y: 6, z: 1, yaw: 0, j: 3 }));
+  room.webSocketMessage(ws, JSON.stringify({ t: "pose", x: 1, y: 6, z: 1, yaw: 0, j: 3, pet }));
+  assert.equal(player.pet, undefined, "a gorilla cannot drive a pet");
   assert.equal(player.j, 0, "a gorilla never wears one");
 });
 
@@ -333,6 +363,53 @@ const studioRoom = () => {
   const call = (p, op, body) => room.voiceRequest(op, new Request(`https://example.test/voice/${op}`, { method: "POST", headers: { "x-player-id": String(p.id), "x-room-token": p.connectionToken }, body: JSON.stringify(body) }));
   return { room, add, call, pending, storage };
 };
+
+test("ON AIR belongs to Yellow's authenticated account, independently of hosting and voice", () => {
+  const { room, add } = studioRoom(), owner = add(328493845), host = add(1, { login: "YellowBrokeIt", body: "YellowBrokeIt" });
+  const audience = add(2, { studioSeat: 0 }), guest = add(4, { ...studio.studioSeats[37], studioSeat: 37 });
+  const outside = add(5, { zone: "dsb-maxis", x: 0, y: 0, z: -12 });
+  const air = on => studio.parseStudioCommand({ t: "studio", action: "air", on });
+  assert.equal(air(1), null);
+  room.scheduleFlush = () => {};
+  room.studioCommand(host, { action: "claim" });
+  room.studioCommand(host, air(true));
+  assert.equal(room.studio.onAir, false);
+  owner.zone = "dsb-outside"; room.studioCommand(owner, air(true));
+  assert.equal(room.studio.onAir, false);
+  owner.zone = studio.STUDIO_ZONE; room.studioCommand(owner, air(true));
+  assert.equal(room.studio.onAir, true);
+  assert.equal(owner.ws.sent.at(-1).state.stageOwner, true);
+  assert.equal(host.ws.sent.at(-1).state.stageOwner, false);
+  assert.equal(room.studio.hostId, 1);
+  assert.equal(room.studio.mode, "discussion");
+  assert.equal(studio.studioCanSpeak(room.studio, audience), true);
+  assert.equal(guest.studioSeat, undefined);
+  assert.ok(guest.z >= 16 && guest.y === 1.4);
+  assert.equal(outside.z, -12);
+  for (const seat of [36, 37, 38]) {
+    Object.assign(host, studio.studioSeats[seat]);
+    room.studioCommand(host, { action: "seat", seat });
+    assert.equal(host.studioSeat, undefined);
+  }
+  Object.assign(owner, studio.studioSeats[36]);
+  room.studioCommand(owner, { action: "seat", seat: 36 });
+  assert.equal(owner.studioSeat, 36);
+  const move = (p, y, z) => room.webSocketMessage(p.ws, JSON.stringify({ t: "pose", x: 0, y, z, yaw: 0 }));
+  guest.ws.deserializeAttachment = () => ({ id: guest.id });
+  room.sockets.set(guest.ws, guest);
+  move(guest, .6, -10);
+  assert.ok(guest.z >= 16);
+  move(guest, 8.1, -22);
+  assert.equal(guest.z, -22, "private loft remains open");
+  room.studioCommand(owner, air(false));
+  move(guest, .6, -12);
+  assert.equal(guest.z, -12);
+  room.studioCommand(owner, air(true));
+  assert.ok(guest.z >= 16);
+  room.leaveStudio(owner);
+  assert.equal(room.studio.onAir, false);
+  clearTimeout(room.poseTimer);
+});
 
 test("Studio host, seat, playback and transfer permissions remain separate from NPC host", () => {
   const { room, add } = studioRoom(), host = add(1), attendee = add(2), next = add(3);
@@ -691,28 +768,76 @@ test("High Rollers room sends two visitors and a late arrival the same manifest 
   room.env={DB:{prepare:()=>({bind:id=>({first:async()=>({chips:accounts.get(id),play:"{}",revision:1})})})}};
   room.ctx={storage:{put:async(k,v)=>saved.set(k,structuredClone(v))}};
   room.sockets=new Map();room.players=new Map();room.rollers=protocol.rollers.fresh();room.pinTries=new Map();room.chatBuckets=new Map();
+  const lift=globalThis.BL.pokerTreasuryLayout.lift;
   const join=id=>{
     const sent=[],ws={serializeAttachment(){},send:raw=>sent.push(JSON.parse(raw))};
-    const p=room.record(ws,{id,login:"YellowBrokeIt",body:"YellowBrokeIt",zone:"emberden",x:-16,y:0,z:-28});
+    const p=room.record(ws,{id,login:"YellowBrokeIt",body:"YellowBrokeIt",zone:"emberden",x:lift.x,y:0,z:lift.floorExitZ});
     room.players.set(id,p);room.sockets.set(ws,p);
     return {p,sent,call:()=>room.webSocketMessage(ws,JSON.stringify({t:"lift",floor:0}))};
   };
   const a=join(1),b=join(2);
+  for(const [visitor,eligible] of [[a,true],[b,false]]){
+    await room.webSocketMessage(visitor.p.ws,JSON.stringify({t:"lift",floor:0,check:true}));
+    assert.equal(visitor.sent.at(-1).eligible,eligible);
+    assert.equal(room.rollers.trip,null);
+  }
   await b.call();assert.ok(b.sent.some(m=>m.error?.includes("100,000")));
   await a.call();await a.call();
   assert.equal(room.rollers.trip.riders.length,1);
   assert.equal(room.rollerPose(a.p,{x:4,y:1,z:5}),false);
+  accounts.set(4,120000);
+  const jumper=join(4);await jumper.call();
+  assert.equal(room.rollers.trip.riders.length,2);
+  now=room.rollers.trip.close+3750;
+  const step={x:lift.x-1,y:99,z:lift.z+.5,j:2};
+  assert.ok(room.rollerPose(a.p,step));
+  assert.equal(step.y,globalThis.BL.rollerMotion.height/2);assert.equal(step.j,0);
+  assert.equal(room.rollerPose(a.p,{...step,z:lift.z+3}),false);
   accounts.set(1,20);
   const c=join(3);room.showRollers(c.p);
   const last=who=>who.sent.filter(m=>m.t==="rollers" && m.trip).at(-1);
-  assert.deepEqual(last(a).trip,last(b).trip);assert.deepEqual(last(a).trip,last(c).trip);
+  assert.deepEqual(last(a).trip,last(b).trip);
+  assert.equal(last(c).trip.riders[0].walkX,step.x);assert.equal(last(c).trip.riders[0].walkZ,step.z);
   assert.ok(last(a).admitted && !last(b).admitted);
   assert.ok(!JSON.stringify(last(b)).includes("chips"));
+  const close=room.rollers.trip.close;
+  const release=stamp=>room.webSocketMessage(jumper.p.ws,JSON.stringify({t:"lift",exit:stamp}));
+  await release(close-1);assert.equal(room.rollers.trip.riders.length,2);
+  await release(close);assert.equal(room.rollers.trip.riders.length,1);
+  assert.equal(jumper.p.y,globalThis.BL.rollerMotion.height/2);assert.equal(protocol.rollers.guest(room.rollers,4),undefined);
+  assert.deepEqual(last(a).trip,last(c).trip);
+  assert.equal(last(c).trip.riders[0].id,1);
   room.rollers=structuredClone(saved.get("rollers"));
   now=room.rollers.trip.end;room.advanceRollers();
-  assert.ok(room.deckGuest(1));
-  Object.assign(b.p,{x:-6,y:15.2,z:-48.5});
+  assert.equal(a.p.z,step.z);assert.equal(a.p.y,globalThis.BL.rollerMotion.height);
+  assert.equal(room.deckGuest(1),false);
+  a.p.z=lift.deckExitZ;assert.ok(room.deckGuest(1));
+  // The losing player keeps their current visit. Crossing the side edge ends it, even at jetpack height.
+  const edge=globalThis.BL.pokerTreasuryLayout.bounds.x0, low=join(5);
+  accounts.set(5,110000);
+  Object.assign(low.p,{x:edge+1,y:12,z:-49});
+  await room.rollerEntry(low.p,null);assert.ok(low.sent.at(-1).admitted);
+  accounts.set(5,99999);room.advanceRollers();assert.ok(low.sent.at(-1).admitted);
+  const {rail,bounds}=globalThis.BL.pokerTreasuryLayout;
+  for(const pos of [{x:lift.x,y:bounds.deck+1.1,z:lift.sillZ},
+    {x:lift.x-lift.half-.1,y:rail.topY,z:lift.z},{x:lift.x+lift.half+.1,y:rail.topY,z:lift.z},
+    {x:lift.x,y:rail.topY,z:lift.z+lift.half+.1},{x:edge-.02,y:rail.topY,z:-49}]){
+    assert.ok(room.rollerPose(low.p,pos));assert.ok(protocol.rollers.guest(room.rollers,5));
+  }
+  assert.ok(room.rollerPose(low.p,{x:edge-1,y:12,z:-49}));assert.equal(low.sent.at(-1).admitted,false);
+  await room.rollerEntry(low.p,null);
+  assert.equal(low.sent.at(-1).warningUntil,now+5000);assert.equal(a.sent.at(-1).warningUntil,0);
+  const vault={x:edge+1,y:8.39,z:-49};
+  assert.ok(room.rollerPose(low.p,vault));Object.assign(low.p,vault);await room.rollerEntry(low.p,null);
+  assert.equal(low.sent.at(-1).warningUntil,0);assert.equal(room.rollers.chase.length,0);
+  accounts.set(5,100000);low.p.y=9.9;await room.rollerEntry(low.p,null);
+  assert.ok(low.sent.at(-1).admitted);assert.equal(low.sent.at(-1).warningUntil,0);
+  const at=globalThis.BL.rollerMotion.patrol(room.rollers.guards[0],0,now+5000);
+  Object.assign(b.p,{x:at.x,y:9.9,z:at.z});
   await room.rollerEntry(b.p,null);
+  assert.equal(b.sent.at(-1).held,null);assert.equal(b.sent.at(-1).warningUntil,now+5000);
+  now+=4999;room.advanceRollers();assert.equal(room.rollers.catch,null);
+  now++;room.advanceRollers();
   const held=b.sent.at(-1).held;
   assert.equal(held.id,2);
   assert.deepEqual(a.sent.at(-1).held,c.sent.at(-1).held);
@@ -722,37 +847,141 @@ test("High Rollers room sends two visitors and a late arrival the same manifest 
   now=held.end;room.advanceRollers();
   assert.equal(b.p.y,0);assert.equal(b.p.x,4.5);
   assert.ok(room.rollerPose(b.p,{x:4.5,y:0,z:-26}));
+  // The lower guard protects the vacancy; a call sends one empty car shared by both visitors.
+  const H=globalThis.BL.rollerMotion.height;
+  assert.equal(room.rollerPose(c.p,{x:lift.x,y:0,z:lift.z,j:0}),false);
+  await c.call();const down=room.rollers.trip;
+  assert.ok(down && down.to===0 && down.riders.length===0);
+  assert.deepEqual(last(a).trip,last(c).trip);
+  now=down.end;room.advanceRollers();
+  Object.assign(a.p,{x:lift.x,y:H,z:lift.deckExitZ});
+  assert.equal(room.rollerPose(a.p,{x:lift.x,y:H,z:lift.z,j:0}),false);
+  await room.webSocketMessage(a.p.ws,JSON.stringify({t:"lift",floor:H}));
+  assert.equal(last(c).trip.to,H);assert.equal(last(c).trip.riders.length,0);
+  assert.deepEqual(last(a).trip,last(c).trip);
+  now=room.rollers.trip.end;room.advanceRollers();
+  const move=(visitor,y,x=lift.x,z=lift.z)=>{
+    const pose={x,y,z,j:0};
+    assert.ok(room.rollerPose(visitor.p,pose));Object.assign(visitor.p,pose);
+  };
+  const settle=()=>new Promise(resolve=>setImmediate(resolve));
+  const fallen=join(6),rich=join(7);
+  accounts.set(6,99999);accounts.set(7,100000);
+  move(fallen,5,lift.x+5);move(fallen,0,lift.x+5);await settle();
+  assert.equal(room.rollers.shaft,null);
+  for(const visitor of [rich,fallen]){
+    move(visitor,H-1);move(visitor,4);move(visitor,1);
+    await settle();
+    if(visitor===rich)assert.equal(room.rollers.shaft,null);
+  }
+  const catchAtDoor=fallen.sent.at(-1).shaft;
+  assert.equal(catchAtDoor.id,6);assert.deepEqual(catchAtDoor,rich.sent.at(-1).shaft);
+  assert.equal(room.rollerPose(fallen.p,{x:0,y:0,z:0}),false);
+  now=catchAtDoor.end;room.advanceRollers();
+  assert.equal(room.rollers.shaft,null);
+  const landing=globalThis.BL.rollerMotion.shaftLanding;
+  assert.deepEqual([fallen.p.x,fallen.p.y,fallen.p.z],[landing.x,landing.y,landing.z]);
+  move(fallen,0,landing.x+1,landing.z);
 });
 
 test("suite grants permit a doorway crossing, never a direct jump, another guest or a stale generation",async()=>{
   const Room=roomClass(),room=Object.create(Room.prototype),saved=[];
-  room.players=new Map();room.sockets=new Map();room.suiteViews=[];room.updateVoice=()=>{};room.saveAttachment=()=>{};
-  room.ctx={storage:{put:async(k,v)=>saved.push(structuredClone(v))}};
+  room.players=new Map();room.sockets=new Map();room.suiteViews=[];room.updateVoice=()=>{};room.saveAttachment=()=>{};room.scheduleFlush=()=>{};
+  room.ctx={id:{name:"emberden-aquarium"},getWebSockets:()=>[...room.sockets.keys()],storage:{put:async(k,v)=>saved.push(structuredClone(v))}};
   const add=id=>{
     const messages=[],ws={send:t=>messages.push(JSON.parse(t))};
-    const p={ws,id,messages,x:-17.5,z:0,y:-7.8,zone:"emberden",body:"visitor"};
+    const p={ws,id,messages,voice:{},x:-17.5,z:0,y:-7.8,zone:"emberden-aquarium",body:"visitor"};
     room.players.set(id,p);room.sockets.set(ws,p);return p;
   };
   const host=add(1),visitor=add(2);
-  const view={index:0,revision:2,generation:1,available:false,opened:123,host:1,members:[1]};
+  const view={index:2,revision:2,generation:1,locked:true,opened:123,host:1,guests:[1],members:[1]};
   await room.suiteChanged(view);
+  assert.equal(host.messages[0].guest,true);
+  assert.deepEqual([visitor.messages[0].guest,visitor.messages[0].guests],[false,undefined]);
   assert.equal(visitor.messages[0].admitted,false);
   assert.equal(visitor.messages[0].members,undefined);
   assert.equal(visitor.messages[0].host,false);
   const door={x:-18.5,y:-7.8,z:0};
-  host.suiteEntry={index:0,generation:1};
+  let changes=0;
+  room.roster={changed:()=>changes++};
+  room.env={GAMES:{}};
+  room.changeSuite=async()=>({...view,ok:true});
+  await room.suiteCommand(host,{op:"enter",index:2,generation:1});
+  assert.equal(host.suiteEntry?.generation,1);
+  assert.equal(changes,1);
+  room.releaseSuite(host,"leave");
+  assert.equal(changes,2);
+  await room.suiteCommand(host,{op:"enter",index:2,generation:1});
+  assert.equal(changes,3);
+  room.roster=null;
   assert.equal(room.suitePose(visitor,door),false);
   assert.equal(room.suitePose(host,{...door,x:-27}),false);
   assert.equal(room.suitePose(host,{...door,j:1}),false);
-  assert.equal(room.suitePresent(1,0,1),false);
+  assert.equal(room.suitePresent(1,2,1),false);
   assert.equal(room.suitePose(host,door),true);
   Object.assign(host,door);
-  assert.equal(room.suitePresent(1,0,1),true);
-  assert.equal(room.suitePresent(1,0,2),false);
+  assert.equal(room.suitePresent(1,2,1),true);
+  assert.equal(room.suitePresent(1,2,2),false);
   await room.suiteChanged({...view,members:[],revision:3});
   await room.suiteChanged(view);
-  assert.equal(room.suitePresent(1,0,1),false);
+  assert.equal(room.suitePresent(1,2,1),false);
   assert.equal(saved.length,2);
+
+  // Six sessions, two physical table positions. Crossing a different
+  // threshold must never change which occupants are seen or heard.
+  room.aquarium=true;
+  const guests=[];
+  for(let index=0;index<6;index++){
+    const east=index%2,side=east?1:-1,dz=index<2?1:index<4?0:-1;
+    const x=east?14.9:-26.9;
+    const player=add(3+index);
+    guests.push(player);
+    Object.assign(player,{x:dz?x:x-side*9.4,z:-12.5*dz,suiteEntry:{index,generation:2}});
+    await room.suiteChanged({...view,index,revision:4,generation:2,host:player.id,members:[player.id]});
+    const inside={x:dz?x:x-side*8.4,z:-11.5*dz,y:-7.8};
+    assert.equal(room.suitePose(player,inside),true);
+    Object.assign(player,inside,{x,z:0,yaw:0,voice:{sub:"receive",track:"mic"}});
+    assert.equal(room.suitePresent(player.id,index,2),true);
+    assert.equal(room.suitePose(player,{x:dz?x-side*9.4:x,y:-7.8,z:dz?0:12.5}),false);
+  }
+  room.dirty=true;room.snapshot();
+  const peers=protocol.voicePeers(guests);
+  const links=new Map(guests.map(p=>[p.id,new Set(guests.map(q=>q.id))]));
+  const linked=protocol.voicePeers(guests,null,links);
+  const {zones}=room.worldView();
+  for(const [i,p] of guests.entries()){
+    const zone="emberden-p"+(i+1);
+    assert.equal(zones[zone].length,1);
+    assert.equal(room.view(p).zone,zone);
+    assert.ok(host.messages.some(m=>m.t==="zone" && m.id===p.id && m.name===zone));
+    assert.deepEqual(linked.get(p.id),guests.filter(q=>q!==p).map(q=>q.id),"a voice link passes every door");
+    const state=p.messages.at(-1);
+    assert.equal(state.t,"state");
+    assert.deepEqual(state.ps,[p.id,p.x,p.y,p.z,p.yaw]);
+    assert.deepEqual(peers.get(p.id),[]);
+  }
+  const mate=guests[2];
+  Object.assign(mate,{hand:true,handTone:2,muted:true,call:true});
+  visitor.suiteEntry={index:2,generation:2};
+  await room.suiteChanged({...view,generation:2,revision:5,host:mate.id,members:[mate.id,visitor.id]});
+  assert.equal(room.suitePose(visitor,door),true);
+  const restored=visitor.messages.findLast(m=>m.t==="body" && m.id===mate.id);
+  assert.deepEqual(restored.status,{voice:true,muted:true,hand:true,handTone:2,call:true});
+  Object.assign(visitor,door,{voice:{sub:"receive",track:"mic"}});
+  room.dirty=true;room.snapshot();
+  assert.equal(room.worldView().zones["emberden-p3"].length,2);
+  assert.equal(room.worldView().zones["emberden-aquarium"].length,1);
+  const together=protocol.voicePeers([...guests,visitor]);
+  assert.deepEqual(together.get(visitor.id),[mate.id]);
+  assert.deepEqual(together.get(mate.id),[visitor.id]);
+  assert.deepEqual(visitor.messages.at(-1).ps.filter((_,i)=>i%5===0),[visitor.id,mate.id]);
+  room.broadcast({t:"hand",id:visitor.id,on:true},visitor.ws);
+  assert.equal(mate.messages.at(-1).t,"hand");
+  assert.equal(guests[0].messages.at(-1).t,"state");
+  assert.equal(room.suitePose(visitor,{...door,x:-17.5}),true);
+  assert.equal(room.worldView().zones["emberden-p3"].length,1);
+  assert.equal(room.worldView().zones["emberden-aquarium"].length,2);
+  assert.ok(mate.messages.some(m=>m.t==="zone" && m.id===visitor.id && m.name==="emberden-aquarium"));
 });
 
 test("treasury visitors share one timed machine movement, including arrivals and cancellation", () => {
@@ -760,7 +989,7 @@ test("treasury visitors share one timed machine movement, including arrivals and
   room.env={};room.sockets=new Map();room.players=new Map();room.chatBuckets=new Map();room.pinTries=new Map();
   const add=(id,zone)=>{
     const heard=[],ws={send:text=>heard.push(JSON.parse(text)),serializeAttachment() {}};
-    const p=room.record(ws,{id,zone,login:"YellowBrokeIt",body:"YellowBrokeIt",x:-21.5,y:0,z:-47});
+    const p=room.record(ws,{id,zone,login:"YellowBrokeIt",body:"YellowBrokeIt",x:-15.5,y:0,z:-47});
     room.players.set(id,p);room.sockets.set(ws,p);
     return {p,heard};
   };
