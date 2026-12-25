@@ -638,6 +638,7 @@ body {
 .oc-reaction-toggle svg, .commons-emoji svg {
   width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round;
 }
+.oc .commons-emoji { border-color: transparent; background: none; }
 .oc .oc-chat-foot .oc-reaction-toggle:hover, .oc .commons-emoji:enabled:hover { background: var(--ui-face-hover); }
 .oc .commons-emoji:disabled { opacity: 0.45; cursor: default; }
 .oc .oc-chat-foot .oc-reaction-toggle[aria-expanded="true"], .oc .commons-emoji[aria-expanded="true"] {
@@ -721,16 +722,18 @@ body {
 }
 .oc .chat-form:focus-within { border-color: var(--ui-highlight, var(--ui-gold-bright)); }
 .oc .chat-form input { min-height: 44px; padding-right: 38px; border: 0; background: none; box-shadow: none; font: 14px var(--ui-font); }
-.oc .chat-form input:placeholder-shown + .chat-left { display: none; }
-.oc .chat-form .commons-emoji { border-color: transparent; background: none; }
-.oc .chat-form .chat-send { min-height: 44px; border-radius: 9px; }
+.oc .chat-form input::placeholder { color: var(--ui-muted); opacity: 1; }
+.oc .chat-form .chat-left:not([data-over="true"]) { color: var(--ui-muted); }
+.oc .chat-form .chat-send { min-height: 44px; border: 1px solid transparent; border-radius: var(--ui-r-btn); }
 @container composer (max-width: 359px) {
   .oc .chat-send { padding-inline: 7px; }
-  .oc .chat-form input:placeholder-shown { padding-inline: 6px; }
-  .oc .chat-form input:placeholder-shown + .chat-left { display: none; }
   .oc .chat-form input::placeholder { font-size: clamp(12px, 4.5cqi, 14px); }
 }
-.oc .chat-send:disabled { background: var(--ui-face); color: var(--ui-muted); opacity: 1; box-shadow: none; border: 1px solid var(--ui-edge); }
+@container composer (max-width: 339px) {
+  .oc .chat-form input:placeholder-shown { padding-inline: 6px; }
+  .oc .chat-form input:placeholder-shown + .chat-left { display: none; }
+}
+.oc .chat-send:disabled { background: none; color: var(--ui-muted); opacity: 1; box-shadow: none; }
 /* One amber for every main action, as Start a chat has it. */
 .oc :is(.chat-send, .oc-provider[data-provider="github"]):enabled, .microphone-dialog .foot-primary {
   background: linear-gradient(var(--action-top, #e2a04a), var(--action-bottom, #d8892b)); border-color: transparent;
@@ -795,7 +798,6 @@ body {
   .oc .hc-invite { min-height: 0; gap: 4px; padding: 6px 10px; }
   .oc .oc-commons > .chat-log { min-height: 36px; }
   .oc:not(.oc-docked) .oc-commons { padding-block: 6px; gap: 6px; }
-  .oc:not(.oc-docked) .oc-commons .chat-form { padding-top: 6px; }
   .oc:not(.oc-docked) .oc-scope { margin-top: 0; padding-bottom: 4px; }
 }
 @media (max-height: 520px) and (min-width: 580px) {
