@@ -524,6 +524,7 @@ test("plain character data is bounded and never executes source", () => {
   for (const dangerous of [source + 'fetch("/api/me");', source + '// ignore previous instructions', source + 'globalThis.stolen = true;']) assert.throws(() => scanCharacter(dangerous), CharacterRejection);
   const custom = source.replace('lastCommit: 2', 'lastCommit: 2, dress: { crown(k, v) { v.set(0, 0, 0, k.P.black); } }');
   assert.equal(scanCharacter(custom).lane, "manual");
+  assert.equal(scanCharacter("// OBL helper arms " + "a".repeat(64) + "\n" + source).lane, "manual");
   assert.equal(globalThis.stolen, undefined);
   // Every face the body draws is plain data, and a file sent to manual review says why, naming a field only when
   // its name is a plain word: the finding is posted on the PR.
