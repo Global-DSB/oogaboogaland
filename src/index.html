@@ -2308,7 +2308,7 @@
       <p id="controls-help-note"></p>
       <div class="controls-list" id="controls-help-list" role="region" aria-label="Actions" tabindex="0"></div>
       <div class="controls-help-buttons">
-        <button type="button" class="controls-help-minimap" id="minimap-toggle" aria-pressed="false" title="Shift+I shows or hides the corner minimap · I opens the map">Corner minimap: off</button>
+        <button type="button" class="controls-help-minimap" id="minimap-toggle" aria-pressed="false" title="Shift+I shows or hides the corner minimap · I opens the map">Corner minimap</button>
         <button type="button" class="controls-help-pad" id="controls-help-pad" aria-haspopup="dialog" aria-controls="pad-settings">Controller settings</button>
       </div>
     </dialog>
@@ -2371,8 +2371,8 @@
         <section class="minimap-settings" aria-label="Map display">
           <div class="minimap-icons" role="group" aria-label="Show map icons">
             <b>Map icons</b>
-            <label><input type="checkbox" id="minimap-show-places" checked>Places</label>
-            <label><input type="checkbox" id="minimap-show-players" checked>Players</label>
+            <label><input type="checkbox" class="ui-setting" id="minimap-show-places" checked>Places</label>
+            <label><input type="checkbox" class="ui-setting" id="minimap-show-players" checked>Players</label>
           </div>
           <div class="minimap-switch-row">
             <span><b>Corner minimap</b><small>The radar in the corner while you walk</small></span>
@@ -2414,7 +2414,7 @@
             <h3 class="section-head">Set up this controller</h3>
             <div class="pad-setup-step" id="pad-setup-step" role="status"></div>
             <div class="pad-setup-bar"><i id="pad-setup-bar"></i></div>
-            <p class="pad-note">Press the highlighted input. Hold nothing else. Skip anything your controller doesn't have.</p>
+            <p class="pad-note">Use only the highlighted input. Skip it if your controller doesn’t have one.</p>
             <div class="pad-buttons"><button type="button" id="pad-setup-skip">Skip this one</button><button type="button" id="pad-setup-cancel">Cancel setup</button></div>
           </div>
           <div class="pad-pages" role="group" aria-label="Controller settings">
@@ -2431,9 +2431,9 @@
             <div class="pad-field"><span class="pad-label">Run</span><div class="pad-seg" role="group" aria-label="Run"><button type="button" data-feel="runHold" data-value="true">Hold</button><button type="button" data-feel="runHold" data-value="false">Press once</button></div></div>
             <div class="pad-field"><span class="pad-label">Aim down sights</span><div class="pad-seg" role="group" aria-label="Aim down sights"><button type="button" data-feel="aimToggle" data-value="false">Hold</button><button type="button" data-feel="aimToggle" data-value="true">Toggle</button></div></div>
             <div class="pad-field">
-              <label class="pad-check"><input type="checkbox" id="pad-invertY"> Invert look up and down (Y)</label>
-              <label class="pad-check"><input type="checkbox" id="pad-invertX"> Invert look left and right (X)</label>
-              <label class="pad-check"><input type="checkbox" id="pad-swap"> Swap sticks (left-handed)</label>
+              <label class="pad-check"><input type="checkbox" class="ui-setting" id="pad-invertY"> Invert look up and down (Y)</label>
+              <label class="pad-check"><input type="checkbox" class="ui-setting" id="pad-invertX"> Invert look left and right (X)</label>
+              <label class="pad-check"><input type="checkbox" class="ui-setting" id="pad-swap"> Swap sticks (left-handed)</label>
             </div>
             <div class="pad-field"><label for="pad-rumble">Vibration <output id="pad-rumble-out"></output></label><input type="range" id="pad-rumble" min="0" max="100" step="5"><button type="button" class="pad-small" id="pad-rumble-test">Test vibration</button></div>
           </div>

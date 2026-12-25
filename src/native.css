@@ -59,6 +59,21 @@
   --tablet-shadow: none;
 }
 
+/* Keep the native checkbox, label activation and focus. The thumb shows the setting even without colour. */
+@media (forced-colors: none) {
+  input[type="checkbox"].ui-setting {
+    appearance: none; box-sizing: border-box; flex: none; width: 36px; height: 20px; margin: 0;
+    padding: 3px; border: 0; border-radius: var(--ui-r-pill); background: #ffffff47; cursor: pointer;
+  }
+  input[type="checkbox"].ui-setting::before {
+    display: block; content: ""; width: 14px; height: 14px; border-radius: 50%; background: var(--ui-text);
+  }
+  input[type="checkbox"].ui-setting:checked { background: var(--ui-on); }
+  input[type="checkbox"].ui-setting:checked::before { margin-left: auto; background: var(--wood-dk); }
+  input[type="checkbox"].ui-setting:focus-visible { outline: 2px solid var(--ui-highlight, var(--accent)); outline-offset: 3px; }
+  input[type="checkbox"].ui-setting:disabled { opacity: .5; cursor: default; }
+}
+
 /* The island, studio and Ooga Chat share one ×. Keep positioning with the panel. Transparent padding
    extends the touch target around the same face. Removal actions and the board filter are separate. */
 @media (pointer: coarse) {
