@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { auditRows, checkLegacy, completion, exportCast, ownerCast, stageRoom, upgrade, verifyBody, verifyFiles } from "../../scripts/personal-ooga.mjs";
+import { auditCheckout, auditRows, checkLegacy, completion, exportCast, ownerCast, stageRoom, upgrade, verifyBody, verifyFiles } from "../../scripts/personal-ooga.mjs";
 import { digestOf } from "../src/character-repos.js";
 import { sourceOf } from "../../scripts/character-bake.mjs";
 import { ownerGuide } from "../../scripts/character-audit.mjs";
@@ -205,6 +205,24 @@ test("contract: a renamed owner's checked-out body must match the current handle
   assert.deepEqual(cast.find(c => c.handle === "Nobyar").migration_files, ["portrait.png", "legacy/voxel.js"]);
   const guide = (name, status, publication, differences = []) => ownerGuide(cast.find(c => c.handle === name),
     { handle: name, status, candidate: {}, kind: "fresh", differences, publication });
+  const checkouts = scratch(t), published = cast.find(c => c.handle === handle);
+  const check = () => auditCheckout(checkouts, published, archived, ownerArt);
+  assert.equal(check().status, "not supplied");
+  const checkout = join(checkouts, handle);
+  mkdirSync(checkout);
+  cpSync(path, join(checkout, "ooga.json"));
+  cpSync(dir, join(checkout, "characters", former), { recursive: true });
+  const partial = join(checkout, "characters", former, "legacy");
+  rmSync(join(partial, "fit.json"));
+  writeFileSync(join(partial, "voxel.js"), "throw new Error('never load');");
+  const report = check();
+  assert.deepEqual(report, { standard: 1, named: former, status: "upgrade layout",
+    missing: ["legacy/fit.json"], review: ["src/Bitcoin-Bill.js", "portrait.png", "legacy/voxel.js"] });
+  const handoff = ownerGuide(published, { handle, checkout: report, candidate: {}, differences: [],
+    publication: { handle: former, digest, differences: [] }, status: "review differences" });
+  assert.match(handoff, /verify-upgrade Bitclank-Bill[\s\S]*legacy\/fit.json[\s\S]*complete Bitclank-Bill/);
+  writeFileSync(join(checkout, "characters", former, "character.json"), JSON.stringify({ ...data, made: { ...data.made, source: "1".repeat(64) } }));
+  assert.deepEqual(check(), { status: "check publication" });
   const renamed = guide(handle, "review differences", { handle: former, digest, differences: ["voice"] });
   assert.match(renamed, /src\/Bitcoin-Bill\.js/);
   assert.match(renamed, /verify-migration Bitclank-Bill/);

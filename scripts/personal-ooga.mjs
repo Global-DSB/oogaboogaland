@@ -358,6 +358,22 @@ export const verifyFiles = (login, repo, row, archived, portrait) => {
   return checks;
 };
 
+// Explicit local inputs only. A public listing by itself cannot prove
+// anything about optional files. Never compare against a different body.
+export const auditCheckout = (root, row, archived, portrait) => {
+  const login = row.github_login || row.handle;
+  const dir = present(root, login);
+  if (!dir) return { status: "not supplied" };
+  if (!dir.isDirectory()) throw new Error("Expected a checkout directory for " + login);
+  const repo = join(root, login), owner = ownerCast(login, repo);
+  if (!owner.personal || owner.personal !== row.personal) return { status: "check publication" };
+  const checks = verifyFiles(login, repo, owner, archived, portrait);
+  const missing = checks.filter(c => c.status === "missing").map(c => c.path);
+  const review = checks.filter(c => c.status === "review").map(c => c.path);
+  const status = owner.standard === 1 ? "upgrade layout" : review.length ? "review files" : missing.length ? "optional files" : "files match";
+  return { status, standard: owner.standard, named: owner.named, missing, review };
+};
+
 const verifyMigration = async (login, repo, list) => {
   const row = ownerCast(login, repo);
   console.log(await published(row, list));
@@ -572,8 +588,11 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     await legacy(...args);
   else if (command === "verify" && args.length === 3) console.log(await verifyBody(...args));
   else if (command === "verify-migration" && args.length === 3) await verifyMigration(...args);
-  else if (command === "audit" && (args.length === 1 || args.length === 2))
-    await auditCast(await auditRows(args[1]), args[0], !!args[1]);
+  else if (command === "audit" && args.length >= 1 && args.length <= 3) {
+    const [out, snapshot, root] = args;
+    if (root) outside(root, out);
+    await auditCast(await auditRows(snapshot), out, !!snapshot, root && auditCheckout.bind(null, root));
+  }
   else if (command === "check" && args.length) {
     const all = args.length === 1 && args[0] === "--all";
     const selected = all ? [] : [...new Set(args)].map(castRow);
@@ -602,5 +621,5 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       if (differences.length) throw new Error(name + " needs review: " + differences.join(", "));
       exportCast(login, handle, bake, args.at(-1), command === "add" ? args[3] : null, text, result.portrait, result.archived);
     }, exact);
-  } else throw new Error("Expected upgrade <login> <checkout> <new-plan>, verify-upgrade <login> <checkout> <plan>, complete <login> <checkout> <new-dir>, legacy <login> <checkout> <new-dir>, verify-legacy <login> <checkout>, audit <new-dir> [snapshot-dir], migrate <login> <--new | checkout> <new-dir>, verify <login> <checkout> <published.json>, check <handle ... | --all>, export <login> <handle> <--fresh | bake.json> <new-dir>, add <login> <handle> <--fresh | bake.json> <checkout> <new-dir>, verify-migration <login> <checkout> <published.json>, room <checkout> [<layout.json> <new-dir>] or room-design <checkout | --new> <door> <new-dir> [key=value ...]");
+  } else throw new Error("Expected upgrade <login> <checkout> <new-plan>, verify-upgrade <login> <checkout> <plan>, complete <login> <checkout> <new-dir>, legacy <login> <checkout> <new-dir>, verify-legacy <login> <checkout>, audit <new-dir> [snapshot-dir [checkouts-dir]], migrate <login> <--new | checkout> <new-dir>, verify <login> <checkout> <published.json>, check <handle ... | --all>, export <login> <handle> <--fresh | bake.json> <new-dir>, add <login> <handle> <--fresh | bake.json> <checkout> <new-dir>, verify-migration <login> <checkout> <published.json>, room <checkout> [<layout.json> <new-dir>] or room-design <checkout | --new> <door> <new-dir> [key=value ...]");
 }

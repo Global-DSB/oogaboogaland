@@ -316,10 +316,25 @@ rendering. A missing file or invalid input stops the audit. With no
 snapshot, publication status is unchecked. Unlisted only means absent
 from the supplied list. Check the owner's repository before migrating.
 
+To include local files, supply a third directory containing complete
+checkouts named by the GitHub logins in the cast, with the correct case.
+Keep the output outside that directory.
+
+```sh
+node scripts/personal-ooga.mjs audit untracked/cast-review untracked/public untracked/owners
+```
+
+Only listed bodies with a matching local declaration get file checks.
+Each owner guide separates the layout move, missing optional backups and
+existing files to review. If the body differs, reconcile it first. An
+absent checkout says nothing about missing files. Use full checkouts
+because a sparse copy can make existing files appear missing. The tool
+never fetches a repository, runs a builder or writes to those directories.
+
 Open `README.md` for comparison sheets. Select a character's name for
 their local review guide. It shows the relevant files and next check,
-including former names and pinned copies. It cannot tell which files are
-already in a player's checkout. In `audit.json`, check the candidate
+including former names and pinned copies. Without a checkout the guide lists only
+applicable files. In `audit.json`, check the candidate
 and publication separately. Compare the `samples` hashes before and after
 a fitting change using the same browser and machine. The hash covers the
 sampled images, transforms and behaviour, including the cleanroom suit and
