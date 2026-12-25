@@ -2,11 +2,12 @@
 // Never load a personal builder, update a checkout, reserve a door or push.
 // Run npm run build:worker-data first for the Worker's current cast.
 import { createHash } from "node:crypto";
-import { constants, closeSync, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
-import { dirname, join, relative, sep } from "node:path";
+import { lstatSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { sourceOf } from "./character-bake.mjs";
-import { expandCast, expandHelpers, HelperReferenceError, personalSource, sharedHelpers } from "./character-helpers.mjs";
+import { expandCast, expandHelpers, HelperReferenceError, helperKeys, personalSource, sharedHelpers } from "./character-helpers.mjs";
+import { digest, outside, read, stageMirror } from "./character-archive.mjs";
 import { archiveTile, checkArchiveOrigin } from "./character-fallbacks.mjs";
 import { compareCast } from "./character-migration.mjs";
 import { auditCast } from "./character-audit.mjs";
@@ -19,18 +20,10 @@ import { parseDesigns } from "../worker/src/bedroom-layouts.js";
 import { LOGIN } from "../worker/src/contributor-policy.js";
 import rows from "../worker/src/characters.gen.json" with { type: "json" };
 
+export { outside };
+
 const cast = join(dirname(fileURLToPath(import.meta.url)), "..", "src", "characters");
 const json = value => JSON.stringify(value, null, 2) + "\n";
-const read = (path, limit, encoding = "utf8") => {
-  if (!lstatSync(path).isFile()) throw new Error("Expected a regular file");
-  const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW);
-  try {
-    const stat = fstatSync(fd);
-    if (!stat.isFile() || stat.size > limit) throw new Error("Expected a bounded regular file");
-    return readFileSync(fd, encoding);
-  } finally { closeSync(fd); }
-};
-
 const castSource = handle => expandCast(read(join(cast, handle + ".js"), 1024 * 1024));
 // Match the Worker's UTF-8 decoder for JSON. Fingerprint the original bytes separately.
 const readJson = (path, limit) => read(path, limit).replace(/^\uFEFF/, "");
@@ -61,10 +54,6 @@ const checkout = repo => {
 
 // An existing body, even under a former handle or in an undeclared folder,
 // belongs to the owner. Never supply a replacement from the island snapshot.
-export const outside = (repo, out) => {
-  const parent = relative(realpathSync(repo), realpathSync(dirname(out)));
-  if (parent !== ".." && !parent.startsWith(".." + sep)) throw new Error("Stage outside the personal checkout");
-};
 const matchesOwner = (login, handle) => {
   const names = [handle, login, globalThis.BL.contributorIdentities.formerOf(login)].filter(Boolean).map(h => h.toLowerCase());
   return h => names.includes(h.toLowerCase());
@@ -311,19 +300,14 @@ export const stageArchive = (login, repo, row, archived, origin, out) => {
   const raw = read(join(cast, handle + ".js"), 1024 * 1024);
   const expanded = expandHelpers(files.get("voxel.js").toString("utf8"), expandCast(raw));
   if (expanded !== expandCast(raw)) throw new Error("Archive does not reproduce " + handle);
-  const digest = bytes => bytes ? createHash("sha256").update(bytes).digest("hex") : null;
-  const pin = { ...provenance, builder: digest(raw), expanded: digest(expanded), voxel: digest(files.get("voxel.js")),
+  const pin = { ...provenance, folder: row.named, compact: helperKeys(raw), helpers: helperKeys(files.get("voxel.js").toString("utf8")),
+    builder: digest(raw), expanded: digest(expanded), voxel: digest(files.get("voxel.js")),
     fit: digest(files.get("fit.json")), portrait: digest(files.get("portrait.png")), tile: archiveTile(handle) };
   if (!!pin.tile !== !!pin.portrait) throw new Error("Check the historical Chat tile for " + handle);
   const prior = fallbackPins.archives?.[handle];
   if (prior && (prior.ownerId !== pin.ownerId || prior.repositoryId !== pin.repositoryId))
     throw new Error("Archive owner or repository changed for " + handle);
-  mkdirSync(out);
-  // Preserve compact OBL helper markers when the cast uses them.
-  mkdirSync(join(out, "characters"));
-  writeFileSync(join(out, "characters", handle + ".js"), raw, { flag: "wx" });
-  for (const [name, bytes] of files) if (name !== "voxel.js") writeFileSync(join(out, name), bytes, { flag: "wx" });
-  writeFileSync(join(out, "archive.json"), json({ [handle]: pin }), { flag: "wx" });
+  stageMirror(out, handle, files, pin);
 };
 
 const legacy = async (login, repo, out, origin) => {

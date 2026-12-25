@@ -11,7 +11,7 @@ import { checkBaked, sourceOf } from "./character-bake.mjs";
 import { decode } from "./distribution-icons.mjs";
 import { declaredIdentity } from "./character-identity.mjs";
 import { LOGIN } from "../worker/src/contributor-policy.js";
-import { expandCast, expandHelpers } from "./character-helpers.mjs";
+import { expandCast, expandHelpers, helperKeys, personalSource } from "./character-helpers.mjs";
 
 const src = join(dirname(fileURLToPath(import.meta.url)), "..", "src");
 const json = file => JSON.parse(readFileSync(file, "utf8"));
@@ -49,14 +49,16 @@ const policy = (dir) => {
       throw new Error(`Unreviewed owner for ${handle}`);
   }
   const names = new Set(Object.keys(characters).map(handle => handle.toLowerCase()));
+  const sealed = new Set(names);
   for (const handle of Object.keys(legacy)) {
     if (names.has(handle.toLowerCase())) throw new Error("Duplicate offline fitting for " + handle);
     names.add(handle.toLowerCase());
   }
   if (!archives || typeof archives !== "object" || Array.isArray(archives)) throw new Error("Invalid archive policy");
   for (const handle of Object.keys(archives)) {
-    if (!LOGIN.test(handle) || Object.hasOwn(sources, handle) || Object.hasOwn(characters, handle))
+    if (!LOGIN.test(handle) || Object.hasOwn(sources, handle) || sealed.has(handle.toLowerCase()))
       throw new Error("Invalid archive handle " + handle);
+    sealed.add(handle.toLowerCase());
   }
   return { characters, module, sources, legacy, archives };
 };
@@ -84,9 +86,10 @@ export const archiveTile = (handle, dir = src) => {
 // permission to change the approved fallback or any equipment permissions.
 export const checkArchiveOrigin = (handle, login, origin) => {
   const { ownerId, repositoryId, repository, commit } = origin;
-  const account = globalThis.BL.accountIdentities.accountForHandle(handle);
+  const { accountForHandle, accountForId } = globalThis.BL.accountIdentities;
+  const account = accountForHandle(handle), known = accountForId(ownerId);
   if (![ownerId, repositoryId].every(n => Number.isSafeInteger(n) && n > 0)
-    || (account && account.id !== ownerId) || typeof commit !== "string" || !/^[a-f0-9]{40}$/.test(commit)
+    || (known && known !== account) || (account && account.id !== ownerId) || typeof commit !== "string" || !/^[a-f0-9]{40}$/.test(commit)
     || typeof repository !== "string" || !/^[a-z0-9-]+\/[a-z0-9_.-]{1,100}$/i.test(repository)
     || repository.split("/")[0].toLowerCase() !== login.toLowerCase())
     throw new Error("Unreviewed archive origin for " + handle);
@@ -114,7 +117,9 @@ export const verifyFallbacks = (dir = src) => {
     const source = expandCast(raw.toString("utf8")), identity = declaredIdentity(source);
     checkArchiveOrigin(handle, identity.github || identity.handle, pin);
     const fit = legacy[handle]?.fit, tile = archiveTile(handle, dir);
-    if (identity.handle !== handle || sha(source) !== pin.expanded || !/^[a-f0-9]{64}$/.test(pin.voxel)
+    if (identity.handle !== handle || sha(source) !== pin.expanded || !Array.isArray(pin.helpers)
+      || sha(personalSource(source, new Set(pin.helpers))) !== pin.voxel
+      || JSON.stringify(pin.compact) !== JSON.stringify(helperKeys(raw.toString("utf8")))
       || (fit ? sha(JSON.stringify(fit, null, 2) + "\n") : null) !== pin.fit
       || tile !== pin.tile || (tile ? !/^[a-f0-9]{64}$/.test(pin.portrait) : pin.portrait !== null))
       throw new Error("Stale reviewed archive for " + handle);
