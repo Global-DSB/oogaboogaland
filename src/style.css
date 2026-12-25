@@ -18670,8 +18670,9 @@ dialog.poker-chips > p:empty { display:none; }
 #minimap-full .minimap-layers { gap: 2px; }
 #minimap-full .minimap-layers button { flex: 1 1 auto; padding: 0 4px; }
 @media (max-width: 760px) and (orientation: portrait) {
-  #pad-settings .pad-main:has(#pad-adjust[aria-pressed="true"]) { grid-template-rows: minmax(0, 1fr); }
-  #pad-settings .pad-main:has(#pad-adjust[aria-pressed="true"]) .pad-picture { display: none; }
+  /* Keep the live stick dots, their dead-zone rings and the hint beside the adjustment. */
+  #pad-settings .pad-main:has(#pad-adjust[aria-pressed="true"]) .pad-family { display: none; }
+  #pad-settings .pad-main:has(#pad-adjust[aria-pressed="true"]) #pad-diagram { height: clamp(145px, 21dvh, 200px); }
   #pad-settings .pad-field:has(.pad-seg) { display: grid; }
   #pad-settings .pad-seg { width: 100%; }
   #controls-help .controls-help-buttons { grid-template-columns: 1fr; gap: 4px; }
