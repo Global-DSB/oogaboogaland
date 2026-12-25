@@ -68,7 +68,7 @@ The game, the studio and browser regression checks use the same layout.
     out of sight.
   - the account: who is signed in, with Sign out, or Sign in with GitHub
 
-  Map, Controls and Sound open directly from their menu buttons. Escape, × or a press outside closes it.
+  Map, Controls and Sound share a shortcut row. Each opens directly from its button. Unavailable panel rows explain the sign-in requirement in place. Escape, × or a press outside closes it.
   The menu names a game with no zone line of its own (Ooga Drop, Orbit, Mine, Block Frenzy) by its title card.
 - **Shared controls.** Online Oogas, Contributing Oogas and Ooga Chat share one footer. It follows the lowest
   visible bottom edge among those windows, with the frontmost winning a tie. The smile opens reactions for the
@@ -145,7 +145,7 @@ Use the live menus from the top-right menu button. They exercise the same markup
 
 | Open | Compare |
 | --- | --- |
-| Sound | Panel, close button, labelled sliders, changing values and reset |
+| Sound | Game sound switch, close button, labelled sliders, changing values and reset |
 | Controls | Selected mode, keyboard focus and touch targets |
 | Map | Selected tools, long labels and the narrow layout |
 | HQ room card | Fold and reopen, with a voice notice and without it |

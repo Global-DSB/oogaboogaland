@@ -2913,7 +2913,7 @@
     <section class="sound-mixer menu-panel" id="sound-mixer" role="dialog" aria-labelledby="sound-mixer-title" tabindex="-1" hidden>
       <div class="sound-mixer-head">
         <h2 id="sound-mixer-title">Sound</h2>
-        <button type="button" class="sound-mixer-toggle" id="sound-mixer-toggle" aria-pressed="true">Sound on</button>
+        <button type="button" class="sound-mixer-toggle ui-switch" id="sound-mixer-toggle" aria-label="Game sound" aria-pressed="true"></button>
         <button type="button" class="sound-mixer-close" id="sound-mixer-close" aria-label="Close sound levels">&times;</button>
       </div>
       <div class="slab sound-mixer-slab">
@@ -2940,7 +2940,7 @@
       </div>
       <!-- The place's own items (game-menu.js `menuItems`), such as the 2D poker table's buttons, filled as the menu opens. -->
       <div class="game-menu-list game-menu-here" id="game-menu-here" role="group" hidden></div>
-      <div class="game-menu-list">
+      <div class="game-menu-list game-menu-shortcuts">
         <button type="button" data-menu="map" id="destination-hud" data-action="mode-preset" aria-haspopup="dialog" aria-controls="destination-map" aria-expanded="false" aria-labelledby="detached-destination-name destination-hud-label" hidden>
           <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6.5 9 4l6 2.5L21 4v13.5L15 20l-6-2.5L3 20z"/><path d="M9 4v13.5M15 6.5V20"/></svg>
           <span>Map</span><small>Go anywhere</small>
