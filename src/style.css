@@ -18504,7 +18504,7 @@ dialog.poker-chips > p:empty { display:none; }
 }
 :root body[data-active-scene="hub"] :is(.controls-help, .pad-settings, .minimap-layers, .banana-units, .destination-map-tools)
   button:is([aria-pressed="true"], [aria-selected="true"]),
-:root body :is(.menu-panel button, .menu-button):is([aria-pressed="true"], [aria-selected="true"]),
+:root body :is(.menu-panel button:not(:where(.ui-switch)), .menu-button):is([aria-pressed="true"], [aria-selected="true"]),
 :root body[data-active-scene="hub"] :is(.pm-switch-button, .reaction-hand)[aria-pressed="true"],
 :root body[data-active-scene="hub"] #chat-panel .chat-tool[aria-pressed="true"],
 :root body[data-active-scene="hub"] :is(.commons-emoji[aria-expanded="true"], .reaction-colour[aria-checked="true"]),
