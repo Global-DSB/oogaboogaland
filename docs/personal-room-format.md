@@ -4,6 +4,43 @@ This draft is for local design review. Keep the data outside the live
 manifest. The 2 KiB `main-room/room.json` format, editor, assignment and
 publication paths are unchanged. No new room is activated by these tools.
 
+## Approved follow-up design rules
+
+The [HQ 4 pilot feedback and maintainer direction](https://github.com/OogaBoogaX/oogaboogaland/pull/1822#issuecomment-8071261387)
+establish the following requirements for future versions of the shared
+format. They apply to all personal bedrooms, not just the first pilots.
+The switch, floor-art and grouped-turn changes are planned capabilities,
+**not accepted by the current checker or available in the live game yet**.
+The existing picture limit is unchanged.
+
+- **Light switches:** reserve clear access to the switches actually installed
+  by OBL, using their positions in the selected layout, including any
+  partition offsets. A personal asset cannot declare away or obstruct a
+  shared switch. When the installed layout is not known, keep the
+  conservative clearance checks.
+- **Floor art:** allow thin, flat, visual-only rugs and painted floor
+  decorations in walking areas. They must stay within the actual bedroom
+  boundary and leave the shared floor level, collision and safe walking and
+  exit paths unchanged. They cannot act as platforms or extensions of the
+  floor.
+- **Grouped turns:** allow related parts, such as a picture and its frame,
+  to turn together about one shared pivot. Check every part over the full
+  motion, including intermediate angles, against the actual room boundary,
+  shared fixtures, protected paths, seats and other obstructions. A
+  successful check of the start and end positions alone is insufficient.
+- **Pictures:** keep the existing per-picture and total pixel budgets
+  below until real phone performance measurements justify a change.
+  A clear static preview is not a performance test.
+
+The current schema and clearance checks remain the contract for submitted
+data until these capabilities are implemented and reviewed. Use the
+existing checks to prepare a detached preview. Do not weaken a check or
+publish a new asset just to make a prototype pass. Keep reserved rooms
+out of ordinary claims; a successful preview in a different shell is not
+proof of fit in a reserved room or permission to claim it. Check the
+actual destination and test walking and occupancy separately from render
+success.
+
 ## Try a design
 
 Keep the design, artwork and optional builder in your own repository.
