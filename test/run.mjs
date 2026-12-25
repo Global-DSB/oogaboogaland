@@ -19994,6 +19994,10 @@ const oogaChatAppChecks = async () => {
       await b.evaluate(menuRow("feed"));
       await b.sleep(600);
     };
+    const paymentNotice = (b) => b.evaluate(`(() => {
+      const dialog = document.querySelector("dialog.donation-popup[open]");
+      return { demo: dialog.dataset.demo, help: dialog.querySelector(".help").textContent };
+    })()`);
     // What the fixture's demo counted (ooga-chat-fixtures.js `demo`): its tips, its leaders and the newest tip with what it carried.
     const bananas = (b) => b.evaluate(`(() => { const d = BL.oogaChatFixtures.demo.demo(), top = d.recentDonations[0];
       return { donations: String(d.donations), leaders: d.donors.map((x) => "@" + x.handle).join(" "), top: top ? (top.handle || "") + " " + (top.message || "") : "" }; })()`);
@@ -20003,7 +20007,7 @@ const oogaChatAppChecks = async () => {
     try {
       const before = await bananas(b);
       await openFeed(b);
-      const opened = await stage(b);
+      const opened = await stage(b), notice = await paymentNotice(b);
       const refused = await press(b, "6", "8", "Enter");
       await press(b, "Backspace");
       const taken = await press(b, "9", "Enter");
@@ -20035,10 +20039,11 @@ const oogaChatAppChecks = async () => {
       await press(b, "Enter");
       await b.sleep(300);
       const big = await bananas(b);
-      feed = { before: before.donations, opened, refused, taken, details, named, invoice, paid, back, small: small.donations, leader: /@sample-tester/.test(small.leaders),
+      feed = { before: before.donations, ...notice, opened, refused, taken, details, named, invoice, paid, back, small: small.donations, leader: /@sample-tester/.test(small.leaders),
         quiet, kept, after: big.donations, said: big.top };
     } finally { b.close(); }
-    const walked = feed.before === "4" && feed.opened === "amount" && feed.refused === "amount" && feed.taken === "quote" && feed.details === "details"
+    const walked = feed.demo === "true" && /demo/i.test(feed.help) && /no bitcoin will be sent/i.test(feed.help)
+      && feed.before === "4" && feed.opened === "amount" && feed.refused === "amount" && feed.taken === "quote" && feed.details === "details"
       && feed.named === "donation-handle" && feed.invoice === "invoice" && feed.paid === "paid" && feed.back.closed && feed.back.focus === "feed";
     const counted = feed.small === "5" && feed.leader && /sample-tester/.test(feed.quiet) && !/Ooga from the check/.test(feed.quiet)
       && feed.kept === "sample-tester" && feed.after === "6" && /sample-tester/.test(feed.said) && /Ooga from the check/.test(feed.said);
@@ -20077,7 +20082,7 @@ const oogaChatAppChecks = async () => {
       const before = await bananas(b), tries = {}, posts = {};
       relayed.length = 0;
       await openFeed(b);
-      const help = await b.evaluate("document.querySelector('dialog.donation-popup .help').textContent");
+      const notice = await paymentNotice(b);
       for (const mode of ["down", "closed", "invoice"]) {
         relay = mode;
         const from = relayed.length;
@@ -20092,13 +20097,14 @@ const oogaChatAppChecks = async () => {
       tries.held = await stage(b);
       for (let i = 0; i < 4 && await b.evaluate("!!document.querySelector('dialog.donation-popup[open]')"); i++) await press(b, "Escape");
       const back = await b.evaluate(backOnMenu);
-      real = { tries, posts, help, back, stages: [...new Set(await b.evaluate("__stages"))], relayed: relayed.slice(), before: before.donations,
+      real = { tries, posts, ...notice, back, stages: [...new Set(await b.evaluate("__stages"))], relayed: relayed.slice(), before: before.donations,
         after: (await bananas(b)).donations, real: await b.evaluate("BL.donations.real"), simulate: await b.evaluate("BL.donations.config.simulate") };
     } finally { b.close(); }
     // Each try asks the API (Chrome may itself retry a dropped call), and nothing but invoices and the socket is called.
     const asked = Object.values(real.posts).length === 3 && Object.values(real.posts).every((n) => n >= 1)
       && real.relayed.every((r) => r === "POST /donations/invoice" || r.startsWith("GET /donations/socket"));
-    const honestReal = real.real && real.simulate === false && !/simulation/i.test(real.help) && real.tries.down === "problem" && real.tries.closed === "problem"
+    const honestReal = real.real && real.simulate === false && real.demo === "false" && /^Pay with Lightning or on-chain/.test(real.help)
+      && !/simulation|demo|no bitcoin/i.test(real.help) && real.tries.down === "problem" && real.tries.closed === "problem"
       && real.tries.invoice === "quote" && real.tries.shown === "invoice" && real.tries.held === "invoice" && !real.stages.some((s) => s === "waiting" || s === "paid")
       && real.before === real.after && real.back.closed && real.back.focus === "feed" && asked;
     const noFallback = !unserved.feed && !unserved.popup && !unserved.real && unserved.simulate === false;
